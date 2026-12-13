@@ -806,7 +806,7 @@ export async function getVideoFrameUrls(
     throw lastError || new Error('Could not extract thumbnail');
   };
 
-  const framePlan = buildBreakawayFrameTimesMs(videoDurationMs);
+  const framePlan = { timesMs: buildBreakawayFrameTimesMs(videoDurationMs), turnWindowsMs: [] as TurnWindowMs[] };
   const frameTimes = framePlan.timesMs;
   const urls: string[] = [];
   const timesMs: number[] = [];
