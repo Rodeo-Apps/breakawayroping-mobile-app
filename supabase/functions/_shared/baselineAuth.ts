@@ -7,6 +7,7 @@
  */
 // @ts-ignore - Deno edge runtime import
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isOwnedStorageRef } from "./storageScope.ts";
 
 declare const Deno: any;
 
@@ -75,17 +76,24 @@ function parseStorageRef(
   return null;
 }
 
-/** Sign a list of stored objects for the model. Unsignable entries are dropped. */
+/**
+ * Sign a list of stored objects for the model. Unsignable entries are dropped,
+ * as is anything outside `defaultBucket/{ownerId}/` (see storageScope.ts).
+ */
 export async function signAll(
   service: SupabaseClient,
   values: string[],
   defaultBucket: string,
+  ownerId: string,
   expiresInSeconds = 900,
 ): Promise<string[]> {
   const signed = await Promise.all(
     values.map(async (value) => {
       const ref = parseStorageRef(value, defaultBucket);
-      if (!ref) return value.startsWith("http") ? value : null;
+      if (!ref || !isOwnedStorageRef(ref, defaultBucket, ownerId)) {
+        console.warn("signAll: dropped frame outside the caller's storage prefix");
+        return null;
+      }
       const { data, error } = await service.storage
         .from(ref.bucket)
         .createSignedUrl(ref.path, expiresInSeconds);
