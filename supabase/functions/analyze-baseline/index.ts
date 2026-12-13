@@ -17,7 +17,11 @@
  * WHAT IT DOES NOT PRODUCE
  * Any judgement about how the pair rides. A standing horse cannot tell you that.
  * The confidence fields are load bearing — a capture shot in poor light, or
- * missing the feet, must say so rather than quietly guessing.
+ * missing the feet, must say so rather than quietly guessing. It is never a
+ * veterinary or soundness judgment; BASELINE_DISCLAIMER is stored and returned
+ * with every result, next to a plain-English `plain_summary`.
+ *
+ * Premium only, checked here on the server (no-op until credit enforcement is on).
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
@@ -26,6 +30,9 @@ import {
   signAll,
   type SupabaseClient,
 } from "../_shared/baselineAuth.ts";
+import { publicErrorMessage } from "../_shared/publicError.ts";
+import { BASELINE_DISCLAIMER } from "../_shared/baselineScaling.ts";
+import { decideFeatureAccess, getAccessContext } from "../_shared/entitlement.ts";
 
 declare const Deno: any;
 
@@ -71,9 +78,12 @@ const BASELINE_SCHEMA: Record<string, unknown> = {
     "resting_asymmetry",
     "confidence",
     "notes",
+    "plain_summary",
   ],
   properties: {
     is_horse_and_rider: { type: "boolean" },
+    /** 2-4 plain-English sentences for the owner; no medical or soundness claims. */
+    plain_summary: { type: "string" },
 
     capture_quality: {
       type: "object",
@@ -358,7 +368,17 @@ Deno.serve(async (req: Request) => {
     const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openaiApiKey) throw new Error("OPENAI_API_KEY environment variable is not set");
 
-    const { service, asUser } = await authenticate(req);
+    const { service, asUser, userId } = await authenticate(req);
+
+    // Walk-around baselines are a Premium feature (server-side check).
+    const access = await getAccessContext(service, userId);
+    const featureGate = decideFeatureAccess("walkaround_baseline", access.tier, access.enforced);
+    if (!featureGate.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: featureGate.reason, code: "premium_required" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
     serviceRef = service;
 
     const body: AnalyzeBaselineRequest = await req.json();
@@ -396,7 +416,7 @@ Deno.serve(async (req: Request) => {
       .update({ status: "processing", failure_reason: null })
       .eq("id", baselineId);
 
-    const imageUrls = await signAll(service, rawFrames, BASELINE_BUCKET);
+    const imageUrls = await signAll(service, rawFrames, BASELINE_BUCKET, userId);
     if (imageUrls.length === 0) {
       throw new Error("Could not access the capture frames");
     }
@@ -436,6 +456,8 @@ Definitions, so the numbers mean the same thing every time:
 resting_asymmetry is the most important section. A rider whose left shoulder always sits lower has anatomy, not a fault, and recording it here is what stops later analyses flagging it every single run. Report the tilts you can actually see and say in notes whether they look structural or like a one-off stance.
 
 BE HONEST ABOUT WHAT YOU CANNOT SEE. If the hooves are cut off, set hooves_visible false — withers height cannot be established without the ground line, and every ratio built on it is then guesswork. If a measurement is not visible in any frame, return null for it rather than a plausible number. Set each confidence between 0 and 1, and keep them low when you are inferring rather than measuring. A baseline that admits it is poor is useful; one that quietly guesses corrupts every run measured against it.
+
+plain_summary: 2-4 short sentences in plain English for the owner, e.g. how the horse is built (long or short back, uphill or downhill), how the rider sits, and any resting tilt you recorded. No numbers or jargon. Do NOT comment on health, lameness, soundness, pain or injury, and do not suggest any diagnosis — this is a coaching reference, not a veterinary judgment.
 
 If these frames are not a horse and rider, set is_horse_and_rider false, use nulls throughout, and explain in notes.
 
@@ -543,6 +565,8 @@ Output must match the JSON schema only (no markdown fences).`;
             : "The hooves or full body were not visible, so the ground line could not be established.",
       },
       analysis_version: ANALYSIS_VERSION,
+      plain_summary: typeof parsed.plain_summary === "string" ? parsed.plain_summary : "",
+      disclaimer: BASELINE_DISCLAIMER,
     };
 
     const { error: updateError } = await service
@@ -578,12 +602,14 @@ Output must match the JSON schema only (no markdown fences).`;
         confidence,
         scale_available: scaleReference !== null,
         measurements,
+        plain_summary: measurements.plain_summary,
+        disclaimer: BASELINE_DISCLAIMER,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (error) {
     console.error("analyze-baseline error:", error);
-    const message = error instanceof Error ? error.message : "Unknown error";
+    const message = publicErrorMessage(error);
     if (serviceRef) await markFailed(serviceRef, baselineId, message);
     return new Response(
       JSON.stringify({ success: false, error: message }),
