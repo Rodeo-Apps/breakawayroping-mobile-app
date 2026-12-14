@@ -61,7 +61,7 @@ export function CoachingScreen() {
     if (bookedIds.has(session.id)) return;
     const { error } = await supabase
       .from('coaching_bookings')
-      .insert({ session_id: session.id, user_id: user.id, coach_id: session.coach_id });
+      .insert({ session_id: session.id, user_id: user.id });
     if (error) {
       Alert.alert('Could not book', error.message);
       return;

@@ -28,7 +28,7 @@ export function useAddHorse() {
         age: input.age ? Number(input.age) : null,
         color: input.color?.trim() || null,
         notes: input.notes?.trim() || null,
-        photo_url: input.photo_url || null,
+        primary_photo: input.photo_url || null,
       };
       const { error: err } = await supabase.from('horses').insert(payload);
       if (err) throw err;

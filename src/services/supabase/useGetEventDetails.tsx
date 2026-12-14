@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import type { EventItem } from './useGetEvents';
+import { fetchRodeoEvent, type EventItem } from './rodeoEvents';
 import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export function useGetEventDetails(eventId?: string) {
@@ -16,18 +16,13 @@ export function useGetEventDetails(eventId?: string) {
     }
     setError(null);
     try {
-      const { data, error: err } = await supabase
-        .from('events')
-        .select('*')
-        .eq('id', eventId)
-        .single();
-      if (err) throw err;
-      setEvent(data as EventItem);
+      const data = await fetchRodeoEvent(eventId);
+      setEvent(data);
 
       if (data?.producer_id) {
         const { data: prod } = await supabase
           .from('profiles')
-          .select('full_name')
+          .select('full_name:name')
           .eq('id', data.producer_id)
           .maybeSingle();
         setProducerName(prod?.full_name ?? null);

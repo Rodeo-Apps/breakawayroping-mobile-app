@@ -30,7 +30,7 @@ export function useHorse(horseId?: string) {
     try {
       const { data, error: err } = await supabase
         .from('horses')
-        .select('id, owner_id, name, breed, age, color, notes, photo_url, created_at')
+        .select('id, owner_id, name, breed, age, color, notes, photo_url:primary_photo, created_at')
         .eq('id', horseId)
         .single();
       if (err) throw err;

@@ -67,7 +67,7 @@ export function usePostSocialActions() {
     const ids = [...new Set(list.map((c) => c.user_id))];
     let names: Record<string, string> = {};
     if (ids.length) {
-      const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids);
+      const { data: profs } = await supabase.from('profiles').select('id, full_name:name').in('id', ids);
       if (profs) names = Object.fromEntries(profs.map((p) => [p.id, p.full_name ?? 'Rodeo athlete']));
     }
     return list.map((c) => ({

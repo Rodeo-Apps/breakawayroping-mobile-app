@@ -60,7 +60,7 @@ export function useHomeFeed() {
       if (authorIds.length) {
         const { data: profs } = await supabase
           .from('profiles')
-          .select('id, full_name, avatar_url')
+          .select('id, full_name:name, avatar_url')
           .in('id', authorIds);
         if (profs) {
           authorMap = Object.fromEntries(
