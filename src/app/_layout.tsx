@@ -92,6 +92,8 @@ export default function RootLayout() {
               <Stack.Screen name="report" options={{ title: 'Report', presentation: 'modal' }} />
               <Stack.Screen name="team-analysis" options={{ headerShown: false }} />
               <Stack.Screen name="crhsr" options={{ headerShown: false }} />
+              <Stack.Screen name="join-team" options={{ title: 'Join a Team' }} />
+              <Stack.Screen name="sponsor-code" options={{ title: 'Sponsor code' }} />
               <Stack.Screen name="event/[eventId]" options={{ title: 'Event' }} />
               <Stack.Screen name="horse/[horseId]" options={{ title: 'Details' }} />
               <Stack.Screen name="add-horse" options={{ title: 'Add', presentation: 'modal' }} />

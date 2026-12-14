@@ -1,112 +1,196 @@
-import { useState } from 'react';
+import React, { useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useCSSVariable } from "uniwind";
+import { Button, Input, ScreenWrapper } from "@/components";
+import { Typography } from "@/utils/typography";
+import { showAlert } from "@/utils/toast";
 import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-  StyleSheet,
-} from 'react-native';
+  startCoachVerification,
+  confirmCoachVerification,
+} from "@/services/supabase/crhsr";
 
-import { EmptyState } from '@/components/ui/EmptyState';
-import { colors, radius, spacing } from '@/constants/theme';
-import { useAuth } from '@/contexts/AuthContext';
-import { useSchoolRoster } from '@/services/supabase/useSchoolRoster';
-import { useRegisterSchool } from '@/services/supabase/useRegisterSchool';
+type Step = "email" | "code";
 
-export function CoachVerificationScreen() {
-  const { profile } = useAuth();
-  const { school, roster, loading, error, refetch } = useSchoolRoster(profile?.school_id ?? undefined);
-  const { setAffiliationStatus, submitting } = useRegisterSchool();
-  const [refreshing, setRefreshing] = useState(false);
+const CoachVerificationScreen = () => {
+  const primary = useCSSVariable("--color-primary") as string;
+  const params = useLocalSearchParams<{ schoolId?: string; schoolName?: string }>();
+  const schoolId = typeof params.schoolId === "string" ? params.schoolId : "";
+  const schoolName =
+    typeof params.schoolName === "string" ? params.schoolName : "this school";
 
-  const pending = roster.filter((r) => r.status === 'pending');
+  const [step, setStep] = useState<Step>("email");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [emailed, setEmailed] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await refetch();
-    setRefreshing(false);
+  const onSendCode = async () => {
+    if (!schoolId) {
+      showAlert("Missing school. Please go back and try again.", "error");
+      return;
+    }
+    if (!email.trim()) {
+      showAlert("Please enter your school email", "warning");
+      return;
+    }
+    setSending(true);
+    try {
+      const result = await startCoachVerification({
+        schoolId,
+        email: email.trim(),
+        role: "coach",
+        schoolName,
+      });
+      setRequestId(result.requestId);
+      setEmailed(result.emailed);
+      setStep("code");
+      if (result.emailed) {
+        showAlert("Verification code sent to your email", "success");
+      } else {
+        showAlert(
+          "Request created, but email delivery isn't configured yet. Ask your admin to check the code.",
+          "warning",
+        );
+      }
+    } catch (e: any) {
+      showAlert(e?.message || "Failed to send verification code", "error");
+    } finally {
+      setSending(false);
+    }
   };
 
-  const act = async (id: string, status: 'verified' | 'withdrawn') => {
-    const ok = await setAffiliationStatus(id, status);
-    if (ok) refetch();
+  const onConfirm = async () => {
+    if (!requestId) {
+      showAlert("Please request a new code", "warning");
+      setStep("email");
+      return;
+    }
+    if (code.trim().length !== 6) {
+      showAlert("Enter the 6-digit code", "warning");
+      return;
+    }
+    setConfirming(true);
+    try {
+      const ok = await confirmCoachVerification(requestId, code.trim());
+      if (ok) {
+        showAlert("You're verified! 🎉", "success");
+        router.replace(`/crhsr/${schoolId}`);
+      } else {
+        showAlert("That code is incorrect. Please try again.", "error");
+      }
+    } catch (e: any) {
+      // Expired / too many attempts surface as thrown errors.
+      showAlert(
+        e?.message ||
+          "This code has expired or too many attempts were made. Request a new code.",
+        "error",
+      );
+      setStep("email");
+      setCode("");
+      setRequestId(null);
+    } finally {
+      setConfirming(false);
+    }
   };
-
-  if (!profile?.school_id) {
-    return (
-      <ScrollView style={st.container} contentContainerStyle={st.content}>
-        <EmptyState
-          title="No school linked"
-          body="Register as a coach for a school first to verify athletes."
-        />
-      </ScrollView>
-    );
-  }
 
   return (
-    <ScrollView
-      style={st.container}
-      contentContainerStyle={st.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-    >
-      <Text style={st.title}>Verify athletes</Text>
-      {school ? <Text style={st.sub}>{school.name}</Text> : null}
+    <ScreenWrapper>
+      {/* Header */}
+      <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+        <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Ionicons name="chevron-back" size={26} color="#000" />
+        </Pressable>
+        <Typography.Heading3 className="text-primaryText">
+          Verify Coach
+        </Typography.Heading3>
+        <View style={{ width: 26 }} />
+      </View>
 
-      {loading ? (
-        <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
-      ) : error ? (
-        <EmptyState title="Could not load" body={error} actionLabel="Retry" onAction={refetch} />
-      ) : pending.length === 0 ? (
-        <EmptyState title="Nothing pending" body="There are no athletes awaiting verification right now." />
-      ) : (
-        pending.map((a) => (
-          <View key={a.id} style={st.card}>
-            <Text style={st.name}>{a.name}</Text>
-            <Text style={st.meta}>Requested {new Date(a.created_at).toLocaleDateString()}</Text>
-            <View style={st.btnRow}>
-              <TouchableOpacity
-                style={[st.btn, st.approve, submitting && st.disabled]}
-                onPress={() => act(a.id, 'verified')}
-                disabled={submitting}
-              >
-                <Text style={st.btnText}>Verify</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[st.btn, st.reject, submitting && st.disabled]}
-                onPress={() => act(a.id, 'withdrawn')}
-                disabled={submitting}
-              >
-                <Text style={[st.btnText, { color: colors.danger }]}>Reject</Text>
-              </TouchableOpacity>
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          className="flex-1 px-5"
+          contentContainerClassName="pb-10 gap-y-5"
+          keyboardShouldPersistTaps="handled"
+        >
+          <View className="items-center pt-4 gap-y-3">
+            <View
+              className="w-16 h-16 rounded-3xl items-center justify-center"
+              style={{ backgroundColor: `${primary}22` }}
+            >
+              <Ionicons
+                name={step === "email" ? "mail" : "shield-checkmark"}
+                size={32}
+                color={primary}
+              />
             </View>
+            <Typography.SubHeading1
+              className="text-primaryText text-center"
+              textProps={{ numberOfLines: 2 }}
+            >
+              {schoolName}
+            </Typography.SubHeading1>
           </View>
-        ))
-      )}
-    </ScrollView>
-  );
-}
 
-const st = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.screenX, gap: 14 },
-  title: { fontSize: 24, fontWeight: '700', color: colors.text },
-  sub: { fontSize: 14, color: colors.muted },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.cardPad,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 8,
-  },
-  name: { fontSize: 16, fontWeight: '700', color: colors.text },
-  meta: { fontSize: 13, color: colors.muted },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  btn: { flex: 1, borderRadius: radius.control, padding: 12, alignItems: 'center', borderWidth: 1 },
-  approve: { backgroundColor: colors.accent, borderColor: colors.accent },
-  reject: { backgroundColor: colors.surface, borderColor: colors.danger },
-  btnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  disabled: { opacity: 0.6 },
-});
+          {step === "email" ? (
+            <>
+              <Typography.Body2 className="text-secondaryText text-center">
+                Enter your school email to confirm you&apos;re a coach here. We&apos;ll send
+                you a 6-digit verification code.
+              </Typography.Body2>
+              <Input
+                label="School email"
+                placeholder="coach@school.edu"
+                value={email}
+                onChangeText={setEmail}
+                inputProps={{
+                  autoCapitalize: "none",
+                  keyboardType: "email-address",
+                  autoFocus: true,
+                }}
+              />
+              <Button title="Send code" onPress={onSendCode} loading={sending} />
+            </>
+          ) : (
+            <>
+              <Typography.Body2 className="text-secondaryText text-center">
+                {emailed
+                  ? `We sent a 6-digit code to ${email}. Enter it below to finish verifying.`
+                  : "Email delivery isn't configured. Enter the 6-digit code your admin shares with you."}
+              </Typography.Body2>
+              <Input
+                label="Verification code"
+                placeholder="123456"
+                value={code}
+                onChangeText={(t) => setCode(t.replace(/[^0-9]/g, "").slice(0, 6))}
+                inputProps={{ keyboardType: "number-pad", autoFocus: true, maxLength: 6 }}
+              />
+              <Button
+                title="Verify"
+                onPress={onConfirm}
+                loading={confirming}
+              />
+              <Button
+                title="Use a different email"
+                variant="outlined"
+                onPress={() => {
+                  setStep("email");
+                  setCode("");
+                  setRequestId(null);
+                }}
+              />
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </ScreenWrapper>
+  );
+};
+
+export default CoachVerificationScreen;

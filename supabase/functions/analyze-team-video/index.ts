@@ -1,409 +1,736 @@
+/**
+ * analyze-team-video Edge Function
+ *
+ * Analyzes one team video (a `team_videos` row) with OpenAI Vision. The client
+ * extracts key frames, uploads them, and passes their URLs or storage paths.
+ *
+ * OpenAI's Vision API accepts IMAGES only, never video files — frames must be
+ * extracted client-side.
+ *
+ * Flow:
+ *   1. Authenticate, then check is_team_staff AS THE CALLER (not as the service
+ *      role, whose auth.uid() is NULL and would reject everyone).
+ *   2. Load the team_videos row and its batch.
+ *   3. Mark video + batch processing.
+ *   4. Sign the frame URLs — the media buckets are private since 098.
+ *   5. Call the model, constrained to the fixed fault taxonomy (099).
+ *   6. Upsert run_analysis_results, mark completed, advance batch progress.
+ *
+ * Credits (migration 123): one analysis is taken from the team's monthly pool
+ * before the model call and refunded on gate rejection or failure. Nothing is
+ * blocked while analysis_credit_settings.enforcement_enabled is false.
+ *
+ * Engine switch (AI_TEAM_VIDEO_ENGINE, see _shared/teamEngine.ts): `frames`
+ * (default, the path above), `gemini` (the stored team video, up to 120 s, goes
+ * to Gemini as real video; frames are the fallback on ANY Gemini problem) or
+ * `both` (both run, both stored in analysis_engine_comparisons with
+ * team_video_id, the frames result is saved for the team). Frames are still
+ * required in every request so the fallback is always possible.
+ */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  authenticate,
+  callerHasPermission,
+  corsHeaders,
+  signAll,
+  type SupabaseClient,
+} from "../_shared/analysisAuth.ts";
+import {
+  APP_KEY,
+  evaluateBreakawayEvidence,
+  FAULT_CODES,
+  FAULT_TAXONOMY_VERSION,
+  faultTaxonomyPrompt,
+  normalizeFaultCode,
+  PHASES,
+  rejectionMessage,
+  ROLE_LINE,
+  RUN_OUTCOME_SCHEMA,
+} from "../_shared/discipline/breakaway.ts";
+import {
+  DISCIPLINE_CHECK_PROMPT,
+  DISCIPLINE_CHECK_SCHEMA,
+  evaluateDisciplineCheckFor,
+} from "../_shared/disciplineGate.ts";
+import { publicErrorMessage } from "../_shared/publicError.ts";
+import {
+  CreditCheckUnavailableError,
+  noCreditsBody,
+  refundCredit,
+  spendCredit,
+} from "../_shared/entitlement.ts";
+import { planEngineRun } from "../_shared/engine.ts";
+import {
+  geminiConfigFromEnv,
+  runGeminiVideoAnalysis,
+  videoMimeFromPath,
+} from "../_shared/gemini.ts";
+import {
+  buildTeamComparisonRow,
+  fetchVideoBytesCapped,
+  TEAM_MAX_CLIP_MS,
+  TEAM_VIDEOS_BUCKET,
+  teamClipWindow,
+  teamEngineConfigFromEnv,
+  teamVideoObjectPath,
+} from "../_shared/teamEngine.ts";
 
-// analyze-team-video — coach-mode batch analysis for breakaway roping.
-//
-// A coach uploads up to 15 runs (each already reduced to keyframes by the
-// client). We grade every run against the breakaway judging criteria, tally the
-// faults deterministically ("8 ropers breaking the barrier, 3 catching low"),
-// then ask OpenAI to synthesise a short coaching report over the tally. Results
-// are written to `team_video_batches` so the coach's device can poll the row.
-//
-// Backward compatible: if a single-video payload (analysis_id + video_url) is
-// posted, it grades that one run and writes to the legacy team_video_analyses row.
+declare const Deno: any;
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, X-Client-Info, Apikey",
-};
+const FRAMES_BUCKET = "video-frames";
 
-const MODEL = Deno.env.get("OPENAI_VIDEO_ANALYSIS_MODEL") ?? "gpt-4o";
-const REPORT_MODEL = Deno.env.get("OPENAI_TEAM_REPORT_MODEL") ?? MODEL;
+interface AnalyzeTeamVideoRequest {
+  video_id: string;
+  /** Frame image URLs or `video-frames` object paths, in time order. */
+  frame_urls?: string[];
+  /** Millisecond offset of each frame (same length as frame_urls when given). */
+  frame_times_ms?: number[];
+  video_duration_ms?: number | null;
+  /** Optional [start, end] ms for the run phases, when known. */
+  phase_windows_ms?: Array<[number, number]>;
+}
 
-const CRITERIA_KEYS = [
-  "barrier_work",
-  "horse_positioning",
-  "loop_delivery",
-  "catch_zone",
-  "rope_management",
-  "string_release",
-  "timing",
-] as const;
-
-const CRITERION = {
+const TEAM_VIDEO_ANALYSIS_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
-  required: ["rating", "score", "notes"],
-  properties: {
-    rating: { type: "string", enum: ["excellent", "good", "fair", "poor", "not_visible"] },
-    score: { type: "number" },
-    notes: { type: "string" },
-  },
-};
-
-const RUN_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
+  // discipline_check FIRST: evidence before any score.
   required: [
+    "discipline_check",
     "is_breakaway_roping",
+    "confidence",
     "overall_score",
-    "legal_catch",
-    "barrier_broken",
     "summary",
-    "criteria",
-    "improvements",
+    "run_outcome",
+    "mistakes",
+    "strengths",
+    "timestamps",
   ],
   properties: {
+    discipline_check: DISCIPLINE_CHECK_SCHEMA,
     is_breakaway_roping: { type: "boolean" },
+    confidence: { type: "number" },
     overall_score: { type: "number" },
-    legal_catch: { type: "boolean" },
-    barrier_broken: { type: "boolean" },
     summary: { type: "string" },
-    criteria: {
-      type: "object",
-      additionalProperties: false,
-      required: [...CRITERIA_KEYS],
-      properties: Object.fromEntries(CRITERIA_KEYS.map((k) => [k, CRITERION])),
-    },
-    improvements: { type: "array", items: { type: "string" } },
-  },
-};
-
-const RUN_SYSTEM_PROMPT =
-  "You are an expert breakaway-roping coach and judge. Grade this athlete's run " +
-  "from the time-ordered keyframes against breakaway criteria: barrier_work, " +
-  "horse_positioning, loop_delivery, catch_zone (LEGAL catch is neck/head only), " +
-  "rope_management, string_release (clean break off the horn), and timing. Score " +
-  "each 0-100 with a rating and note. Respond ONLY with JSON matching the schema.";
-
-const REPORT_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["team_summary", "common_faults", "priorities", "recommended_drills"],
-  properties: {
-    team_summary: { type: "string" },
-    common_faults: {
+    run_outcome: RUN_OUTCOME_SCHEMA,
+    mistakes: {
       type: "array",
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["fault", "count", "athletes", "coaching_note"],
+        required: ["category", "description", "severity", "phase", "confidence"],
         properties: {
-          fault: { type: "string" },
-          count: { type: "number" },
-          athletes: { type: "array", items: { type: "string" } },
-          coaching_note: { type: "string" },
+          // Closed list: prevalence counts are only meaningful if every run
+          // names the same fault the same way.
+          category: { type: "string", enum: FAULT_CODES },
+          description: { type: "string" },
+          severity: { type: "string", enum: ["low", "medium", "high"] },
+          phase: { anyOf: [{ type: "string", enum: [...PHASES] }, { type: "null" }] },
+          confidence: { type: "number" },
         },
       },
     },
-    priorities: { type: "array", items: { type: "string" } },
-    recommended_drills: { type: "array", items: { type: "string" } },
+    strengths: { type: "array", items: { type: "string" } },
+    timestamps: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["time", "label", "type"],
+        properties: {
+          time: { type: "string" },
+          label: { type: "string" },
+          type: { type: "string", enum: ["good", "mistake"] },
+        },
+      },
+    },
   },
 };
 
-const REPORT_SYSTEM_PROMPT =
-  "You are a head breakaway-roping coach writing a squad report. You are given a " +
-  "deterministic tally of how many ropers share each fault and per-athlete grades. " +
-  "Write a concise team_summary, restate the common_faults as clear coaching items " +
-  "with the count and the athletes affected, list the top priorities to fix first, " +
-  "and recommend group drills. Do NOT invent faults not present in the tally. " +
-  "Respond ONLY with JSON matching the schema.";
+type ResponsesOutputBlock = { type?: string; text?: string; refusal?: string };
+type ResponsesOutputItem = {
+  type?: string;
+  role?: string;
+  content?: ResponsesOutputBlock[];
+};
 
-function extractAssistantText(data: any): string {
-  return data?.choices?.[0]?.message?.content ?? "";
-}
+function extractAssistantText(data: Record<string, unknown>): string {
+  const topError = data.error as { message?: string } | undefined;
+  if (topError && typeof topError.message === "string") {
+    throw new Error(`OpenAI response error: ${topError.message}`);
+  }
+  const status = data.status;
+  if (status === "failed") throw new Error("OpenAI response status failed");
+  if (status !== "completed") {
+    const incomplete = data.incomplete_details as { reason?: string } | undefined;
+    const reason = incomplete?.reason ? ` reason=${incomplete.reason}` : "";
+    throw new Error(`OpenAI response not completed (status=${String(status)}${reason})`);
+  }
+  const output = data.output as ResponsesOutputItem[] | undefined;
+  if (!Array.isArray(output)) throw new Error("OpenAI response missing output array");
 
-function extractJsonObject(text: string): Record<string, unknown> {
-  try {
-    return JSON.parse(text);
-  } catch (_e) { /* scan */ }
-  const start = text.indexOf("{");
-  if (start === -1) return { summary: text };
-  let depth = 0;
-  for (let i = start; i < text.length; i++) {
-    if (text[i] === "{") depth++;
-    else if (text[i] === "}") {
-      depth--;
-      if (depth === 0) {
-        try { return JSON.parse(text.slice(start, i + 1)); } catch (_e) { return { summary: text }; }
+  const parts: string[] = [];
+  for (const item of output) {
+    if (item.type !== "message" || !Array.isArray(item.content)) continue;
+    if (item.role != null && item.role !== "assistant") continue;
+    for (const block of item.content) {
+      if (block.type === "output_text" && typeof block.text === "string") {
+        parts.push(block.text);
+      }
+      if (typeof block.refusal === "string" && block.refusal.length > 0) {
+        throw new Error(`OpenAI content refusal: ${block.refusal.slice(0, 300)}`);
       }
     }
   }
-  return { summary: text };
+  return parts.join("");
 }
 
-async function gradeRun(
-  openaiKey: string,
-  frameUrls: string[],
-  videoUrl: string | undefined,
-  label: string,
-): Promise<Record<string, unknown>> {
-  const urls = frameUrls && frameUrls.length > 0 ? frameUrls : [videoUrl as string];
-  const images = urls.filter(Boolean).map((url) => ({ type: "image_url", image_url: { url } }));
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
-    body: JSON.stringify({
-      model: MODEL,
-      temperature: 0.3,
-      max_tokens: 1400,
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: "breakaway_run", strict: true, schema: RUN_SCHEMA },
-      },
-      messages: [
-        { role: "system", content: RUN_SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: `Grade breakaway run for athlete "${label}". Keyframes in time order.` },
-            ...images,
-          ],
-        },
-      ],
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message ?? "OpenAI error");
-  return extractJsonObject(extractAssistantText(data));
+/** First balanced `{ ... }` by brace depth (ignores braces inside strings). */
+function extractJsonObject(text: string): string | null {
+  const trimmed = text.trim();
+  const start = trimmed.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < trimmed.length; i++) {
+    const c = trimmed[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (c === "\\" && inString) {
+      escape = true;
+      continue;
+    }
+    if (c === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) return trimmed.slice(start, i + 1);
+    }
+  }
+  return null;
 }
 
-// Deterministic tally: which criteria came back poor/fair, and who for.
-function tallyFaults(
-  runs: { label: string; analysis: Record<string, any> }[],
-): { fault: string; count: number; athletes: string[]; coaching_note: string }[] {
-  const labelFor: Record<string, string> = {
-    barrier_work: "Barrier work (breaking / late)",
-    horse_positioning: "Horse positioning & rate",
-    loop_delivery: "Loop delivery (swing/angle/timing)",
-    catch_zone: "Catch zone (illegal / low catch)",
-    rope_management: "Rope & slack management",
-    string_release: "String release off the horn",
-    timing: "Overall timing / rhythm",
-  };
-  const buckets: Record<string, string[]> = {};
-  for (const key of CRITERIA_KEYS) buckets[key] = [];
-  const barrierBreakers: string[] = [];
-  const illegalCatches: string[] = [];
+/** Raw model text -> analysis object (same checks for every engine). */
+function parseTeamAnalysisText(text: string, engine: "frames" | "gemini"): Record<string, unknown> {
+  const source = engine === "gemini" ? "Gemini" : "OpenAI";
+  if (!text) throw new Error(`No analysis returned from ${source}`);
+  const trimmed = text.trim();
+  let jsonStr: string | null = null;
+  try {
+    JSON.parse(trimmed);
+    jsonStr = trimmed;
+  } catch {
+    jsonStr = extractJsonObject(trimmed);
+  }
+  if (!jsonStr) {
+    throw new Error(`${source} did not return valid JSON: ` + text.slice(0, 200));
+  }
+  const analysisData = JSON.parse(jsonStr) as Record<string, unknown>;
+  if (!("overall_score" in analysisData) || !("summary" in analysisData)) {
+    throw new Error("AI analysis response was incomplete or invalid.");
+  }
+  return analysisData;
+}
 
-  for (const { label, analysis } of runs) {
-    const criteria = (analysis?.criteria ?? {}) as Record<string, any>;
-    for (const key of CRITERIA_KEYS) {
-      const rating = criteria?.[key]?.rating;
-      if (rating === "poor" || rating === "fair") buckets[key].push(label);
-    }
-    if (analysis?.barrier_broken === true) barrierBreakers.push(label);
-    if (analysis?.legal_catch === false) illegalCatches.push(label);
+/**
+ * Fault-code normalization + discipline gate. Pure (no refunds, no writes) so
+ * the comparison copy in `both` mode gets exactly the same treatment.
+ */
+function finalizeTeamAnalysis(analysisData: Record<string, unknown>) {
+  // Belt and braces: the schema enum should guarantee this, but a stray
+  // category would silently fragment every prevalence count downstream.
+  const mistakes = (Array.isArray(analysisData.mistakes) ? analysisData.mistakes : [])
+    .map((m) => {
+      const row = (m ?? {}) as Record<string, unknown>;
+      return { ...row, category: normalizeFaultCode(row.category) };
+    });
+  analysisData.mistakes = mistakes;
+
+  // Discipline gate (same fixed rules as analyze-video).
+  const gate = evaluateDisciplineCheckFor(analysisData.discipline_check, evaluateBreakawayEvidence, rejectionMessage);
+  analysisData.analysis_version = "v2-discipline-gate";
+  analysisData.discipline = APP_KEY;
+  analysisData.detected_event = gate.detected_event;
+  analysisData.rejected = !gate.accepted;
+  analysisData.gate_reasons = gate.reasons;
+  if (!gate.accepted) {
+    Object.assign(analysisData, {
+      is_breakaway_roping: false,
+      overall_score: 0,
+      summary: gate.message,
+      mistakes: [],
+      strengths: [],
+      timestamps: [],
+    });
+  } else {
+    analysisData.is_breakaway_roping = true;
+  }
+  return { analysisData, gate };
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function formatMsAsClock(ms: number): string {
+  const totalSec = Math.floor(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+/**
+ * Recompute batch.processed_videos from team_videos and flip the batch status
+ * when every video has reached a terminal state.
+ */
+async function refreshBatchProgress(
+  supabase: SupabaseClient,
+  batchId: string,
+): Promise<void> {
+  const { data: videos, error } = await supabase
+    .from("team_videos")
+    .select("status")
+    .eq("batch_id", batchId);
+
+  if (error || !videos) {
+    console.error("refreshBatchProgress: failed to load videos", error);
+    return;
   }
 
-  const faults: { fault: string; count: number; athletes: string[]; coaching_note: string }[] = [];
-  for (const key of CRITERIA_KEYS) {
-    if (buckets[key].length > 0) {
-      faults.push({
-        fault: labelFor[key],
-        count: buckets[key].length,
-        athletes: buckets[key],
-        coaching_note: "",
-      });
-    }
-  }
-  if (barrierBreakers.length > 0) {
-    faults.push({
-      fault: "Broke the barrier (10s penalty)",
-      count: barrierBreakers.length,
-      athletes: barrierBreakers,
-      coaching_note: "",
-    });
-  }
-  if (illegalCatches.length > 0) {
-    faults.push({
-      fault: "Illegal / no catch (not around the neck)",
-      count: illegalCatches.length,
-      athletes: illegalCatches,
-      coaching_note: "",
-    });
-  }
-  faults.sort((a, b) => b.count - a.count);
-  return faults;
+  const rows = videos as Array<{ status: string }>;
+  const total = rows.length;
+  const terminal = rows.filter(
+    (v) => v.status === "completed" || v.status === "failed",
+  ).length;
+  const allDone = total > 0 && terminal === total;
+  const anyCompleted = rows.some((v) => v.status === "completed");
+
+  // A batch with at least one usable result is still worth a report.
+  const status = allDone ? (anyCompleted ? "completed" : "failed") : "processing";
+
+  await supabase
+    .from("team_video_batches")
+    .update({ processed_videos: terminal, total_videos: total, status })
+    .eq("id", batchId);
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const admin = supabaseUrl && serviceKey ? createClient(supabaseUrl, serviceKey) : null;
-
-  const openaiKey = Deno.env.get("OPENAI_API_KEY");
-  const body = await req.json().catch(() => ({} as any));
-
-  // ---- Legacy single-video path (existing team-analysis screens) ----------
-  if (body.analysis_id && !body.videos) {
-    try {
-      if (!openaiKey) throw new Error("OPENAI_API_KEY not configured");
-      const analysis = await gradeRun(
-        openaiKey,
-        body.frame_urls ?? [],
-        body.video_url,
-        body.athlete_name ?? "athlete",
-      );
-      if (admin) {
-        await admin.from("team_video_analyses")
-          .update({ status: "complete", result_json: analysis })
-          .eq("id", body.analysis_id);
-      }
-      return new Response(JSON.stringify(analysis), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    } catch (e) {
-      if (admin && body.analysis_id) {
-        await admin.from("team_video_analyses")
-          .update({ status: "failed", result_json: { error: (e as Error).message } })
-          .eq("id", body.analysis_id);
-      }
-      return new Response(JSON.stringify({ error: (e as Error).message }), {
-        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 200, headers: corsHeaders });
   }
 
-  // ---- Batch aggregate path ------------------------------------------------
-  const batchId: string | undefined = body.batch_id;
-  const teamId: string | undefined = body.team_id;
-  const coachId: string | undefined = body.coach_id;
-  const videos: { label?: string; frame_urls?: string[]; video_url?: string }[] = body.videos ?? [];
-
-  async function failBatch(message: string) {
-    if (admin && batchId) {
-      await admin.from("team_video_batches")
-        .update({ status: "failed", aggregate_analysis: { error: message } })
-        .eq("id", batchId);
-    }
-  }
+  let videoId: string | undefined;
+  let batchId: string | undefined;
+  let serviceRef: SupabaseClient | undefined;
+  let creditLedgerId: string | null = null;
 
   try {
-    if (!openaiKey) throw new Error("OPENAI_API_KEY not configured");
-    if (!videos.length) throw new Error("videos[] required for batch analysis");
-
-    const graded: { label: string; analysis: Record<string, any> }[] = [];
-    const videoIds: string[] = [];
-
-    for (let i = 0; i < videos.length; i++) {
-      const v = videos[i];
-      const label = v.label && v.label.trim() ? v.label : `Rider ${i + 1}`;
-      let analysis: Record<string, any>;
-      try {
-        analysis = await gradeRun(openaiKey, v.frame_urls ?? [], v.video_url, label);
-      } catch (e) {
-        analysis = { error: (e as Error).message, criteria: {} };
-      }
-      graded.push({ label, analysis });
-
-      // Store each run in video_analyses for the coach's records.
-      if (admin && coachId) {
-        const { data: inserted } = await admin.from("video_analyses").insert({
-          user_id: coachId,
-          event_type: body.event_type ?? "breakawayroping",
-          video_url: v.video_url ?? null,
-          frame_urls: v.frame_urls ?? [],
-          status: analysis.error ? "failed" : "completed",
-          overall_score: typeof analysis.overall_score === "number" ? analysis.overall_score : null,
-          analysis_result: { ...analysis, athlete_label: label },
-        }).select("id").single();
-        if (inserted?.id) videoIds.push(inserted.id as string);
-      }
+    const openaiApiKey = Deno.env.get("OPENAI_API_KEY");
+    if (!openaiApiKey) {
+      throw new Error("OPENAI_API_KEY environment variable is not set");
     }
 
-    // Deterministic fault tally (source of truth for counts).
-    const commonFaults = tallyFaults(graded);
+    const { userId, service, asUser } = await authenticate(req);
+    serviceRef = service;
 
-    // Ask OpenAI to synthesise the coaching narrative over the tally.
-    let report: Record<string, unknown> = {
-      team_summary: `${graded.length} runs analyzed. See common faults below.`,
-      common_faults: commonFaults,
-      priorities: commonFaults.slice(0, 3).map((f) => f.fault),
-      recommended_drills: [],
-    };
+    const body: AnalyzeTeamVideoRequest = await req.json();
+    const { frame_urls, frame_times_ms, video_duration_ms, phase_windows_ms } = body;
+    videoId = body.video_id;
+    if (!videoId) throw new Error("video_id is required");
 
-    try {
-      const perAthlete = graded.map(({ label, analysis }) => ({
-        athlete: label,
-        overall_score: analysis?.overall_score ?? null,
-        barrier_broken: analysis?.barrier_broken ?? null,
-        legal_catch: analysis?.legal_catch ?? null,
-        top_improvements: Array.isArray(analysis?.improvements) ? analysis.improvements.slice(0, 3) : [],
-      }));
-      const reportRes = await fetch("https://api.openai.com/v1/chat/completions", {
+    const { data: video, error: videoError } = await service
+      .from("team_videos")
+      .select(
+        "id, batch_id, team_id, rider_id, video_url, horse_name, event_type, drill_name, frame_paths",
+      )
+      .eq("id", videoId)
+      .single();
+    if (videoError || !video) throw new Error("Team video record not found");
+    batchId = video.batch_id as string;
+
+    const storedFrames = Array.isArray(video.frame_paths)
+      ? (video.frame_paths as string[]).filter(Boolean)
+      : [];
+    const rawFrames = Array.isArray(frame_urls) && frame_urls.filter(Boolean).length > 0
+      ? frame_urls.filter(Boolean)
+      : storedFrames;
+    if (rawFrames.length === 0) {
+      throw new Error(
+        "No video frames provided. The app must extract key frames before analysis.",
+      );
+    }
+
+    const isStaff = await callerHasPermission(asUser, "is_team_staff", {
+      target_team_id: video.team_id,
+    });
+    if (!isStaff) {
+      throw new Error("Unauthorized: only team coaches/staff can run team analysis");
+    }
+
+    // ---- Team analysis pool: spend before the model call ----
+    const spend = await spendCredit(service, {
+      userId,
+      feature: "team_run",
+      analysisRef: videoId,
+      teamId: (video as { team_id: string }).team_id,
+    });
+    if (!spend.allowed) {
+      console.log("analyze-team-video blocked: team pool empty", { video: videoId });
+      videoId = undefined; // leave the video as it was so it can be analyzed next period
+      return new Response(JSON.stringify(noCreditsBody(spend, true)), {
+        status: 402,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    creditLedgerId = spend.ledgerId;
+    // Team pools are suite-wide (keyed by team); stamp which app spent the credit.
+    if (creditLedgerId) {
+      const { error: tagError } = await service.rpc("tag_team_ledger_app_key", {
+        p_ledger_id: creditLedgerId,
+        p_app_key: APP_KEY,
+      });
+      if (tagError) console.warn("tag_team_ledger_app_key failed (migration 2002 not applied?):", tagError.message);
+    }
+
+    await service.from("team_videos").update({ status: "processing" }).eq("id", videoId);
+    await service
+      .from("team_video_batches")
+      .update({ status: "processing" })
+      .eq("id", batchId);
+
+    // ---- Sign the frames: the buckets are private ----
+    const imageUrls = await signAll(service, rawFrames, FRAMES_BUCKET, userId);
+    if (imageUrls.length === 0) {
+      throw new Error("Could not access the extracted frames for this video");
+    }
+
+    // ---- Prompt ----
+    const durationMs =
+      typeof video_duration_ms === "number" && video_duration_ms > 0
+        ? Math.round(video_duration_ms)
+        : null;
+
+    const perFrameTimes: number[] =
+      frame_times_ms && frame_times_ms.length === rawFrames.length
+        ? frame_times_ms
+            .slice(0, imageUrls.length)
+            .map((t) => (Number.isFinite(t) ? Math.max(0, Math.round(t)) : 0))
+        : imageUrls.map((_, i) =>
+            durationMs && imageUrls.length > 1
+              ? Math.round((i / (imageUrls.length - 1)) * (durationMs - 1))
+              : i,
+          );
+
+    const timelineLines = imageUrls.map((_, i) => {
+      const t = perFrameTimes[i] ?? 0;
+      const clock = formatMsAsClock(t);
+      if (durationMs) {
+        const pct = ((t / durationMs) * 100).toFixed(1);
+        return `- Image ${i + 1}: ~${t} ms (${clock}) ≈ ${pct}% through the run`;
+      }
+      return `- Image ${i + 1}: ~${t} ms (${clock}) — use frame order for sequence`;
+    });
+
+    const turnLines =
+      Array.isArray(phase_windows_ms) && phase_windows_ms.length > 0
+        ? phase_windows_ms
+            .map(
+              (w, i) =>
+                `- Phase ${i + 1}: roughly ${Math.round(w[0])}–${Math.round(w[1])} ms`,
+            )
+            .join("\n")
+        : null;
+
+    const tags = [
+      video.horse_name ? `Horse: ${video.horse_name}` : null,
+      video.event_type ? `Event: ${video.event_type}` : null,
+      video.drill_name ? `Drill: ${video.drill_name}` : null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    // Coaching rules shared by both engines. `cite` and `timeline` are the
+    // only engine-specific words; the frames wording is unchanged.
+    const COACHING_RULES_TEAM = `- run_outcome: barrier_broken, catch_result (legal_neck only when the loop goes over the head and holds around the neck), string_release, swings_observed, throw_frame and catch_frame (1-based image numbers or null), estimated_time_seconds (null if you cannot see both the start and the string break).
+- This is coaching only. Never present an official time or a legal/illegal ruling as final; arena officials decide.`;
+    const coachingRules = (cite: string, timeline: string) => `${DISCIPLINE_CHECK_PROMPT}
+
+The run context tags above come from the coach's upload form and are NOT evidence of the event.
+Set is_breakaway_roping true ONLY if discipline_check.event_type is "breakaway_roping". If NOT, set overall_score=0, empty arrays, and say plainly in summary what the video shows instead.
+
+If it IS breakaway roping, assess and describe specifically (${cite}; never write "no issues"):
+- run phases: ${PHASES.join(", ")} -- note what the rider did well or poorly in each
+- strengths: what the rider did well
+- timestamps: notable moments on the ${timeline} (mm:ss form), each marked good or mistake
+- overall_score: 0..100
+${COACHING_RULES_TEAM}
+
+MISTAKES -- the category MUST be one of these codes exactly. Do not invent a
+category; if nothing fits, use "other" and describe it:
+${faultTaxonomyPrompt()}
+
+For each mistake set phase to the run phase it belongs to, or null when it applies
+to the whole run. Set per-mistake confidence honestly: a fault you are inferring
+rather than seeing belongs below 0.5.
+
+Output must match the JSON schema only (no markdown fences).`;
+
+    const prompt = `${ROLE_LINE} analyzing one rider's run for a TEAM review.
+${tags ? `Run context: ${tags}\n` : ""}
+FRAME TIMELINE (each line corresponds to the next image, in order):
+${timelineLines.join("\n")}
+${durationMs ? `Total run length ~${durationMs} ms (${formatMsAsClock(durationMs)}).` : "Total run length unknown — infer sequence from frame order."}
+${turnLines ? `\nESTIMATED PHASE WINDOWS:\n${turnLines}` : ""}
+
+You are analyzing ${imageUrls.length} still frames from ONE breakaway roping run (start, rate, throw, catch, string break, stop). Frames are NOT video: be evidence-based, and use the confidence fields (0..1) to express uncertainty. It is better to report two faults you can actually see than six you inferred.
+
+${coachingRules('cite 1-based frame numbers for every claim, e.g. "Frames 5-6: ..."', "ms timeline")}`;
+
+    const openaiModel = Deno.env.get("OPENAI_VIDEO_ANALYSIS_MODEL")?.trim() || "gpt-5.4";
+
+    /** Today's engine: still frames -> OpenAI Responses API. Returns raw text. */
+    const runFramesEngine = async (): Promise<string> => {
+      const inputContent: Array<
+        | { type: "input_text"; text: string }
+        | { type: "input_image"; image_url: string; detail: "high" | "low" | "auto" }
+      > = [{ type: "input_text", text: prompt }];
+      for (const url of imageUrls) {
+        inputContent.push({ type: "input_image", image_url: url, detail: "auto" });
+      }
+
+      const openaiResponse = await fetch("https://api.openai.com/v1/responses", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${openaiApiKey}`,
+        },
         body: JSON.stringify({
-          model: REPORT_MODEL,
-          temperature: 0.4,
-          max_tokens: 1600,
-          response_format: {
-            type: "json_schema",
-            json_schema: { name: "team_report", strict: true, schema: REPORT_SCHEMA },
-          },
-          messages: [
-            { role: "system", content: REPORT_SYSTEM_PROMPT },
-            {
-              role: "user",
-              content: JSON.stringify({
-                run_count: graded.length,
-                deterministic_fault_tally: commonFaults,
-                per_athlete: perAthlete,
-              }),
+          model: openaiModel,
+          input: [{ type: "message", role: "user", content: inputContent }],
+          max_output_tokens: 8192,
+          temperature: 0.3,
+          text: {
+            format: {
+              type: "json_schema",
+              name: "team_breakaway_video_analysis",
+              strict: true,
+              schema: TEAM_VIDEO_ANALYSIS_SCHEMA,
             },
-          ],
+          },
         }),
       });
-      const reportData = await reportRes.json();
-      if (reportRes.ok) {
-        const synth = extractJsonObject(extractAssistantText(reportData));
-        // Trust deterministic counts; keep the model's narrative + drills.
-        report = {
-          team_summary: synth.team_summary ?? report.team_summary,
-          common_faults: Array.isArray(synth.common_faults) && synth.common_faults.length
-            ? synth.common_faults
-            : commonFaults,
-          priorities: synth.priorities ?? report.priorities,
-          recommended_drills: synth.recommended_drills ?? [],
-        };
-      }
-    } catch (_e) {
-      // Graceful fallback: keep the deterministic report already assembled.
-    }
 
-    const aggregate = {
-      ...report,
-      run_count: graded.length,
-      per_athlete: graded.map(({ label, analysis }) => ({
-        athlete: label,
-        overall_score: analysis?.overall_score ?? null,
-        legal_catch: analysis?.legal_catch ?? null,
-        barrier_broken: analysis?.barrier_broken ?? null,
-        summary: analysis?.summary ?? null,
-      })),
+      if (!openaiResponse.ok) {
+        const errorText = await openaiResponse.text();
+        console.error("OpenAI API error for team video", videoId, errorText);
+        throw new Error(
+          `OpenAI API request failed: ${openaiResponse.status}`,
+        );
+      }
+
+      const openaiData = (await openaiResponse.json()) as Record<string, unknown>;
+      return extractAssistantText(openaiData);
     };
 
-    if (admin && batchId) {
-      await admin.from("team_video_batches").update({
-        status: "completed",
-        video_ids: videoIds,
-        video_count: graded.length,
-        aggregate_analysis: aggregate,
-      }).eq("id", batchId);
+    // ---- Engine switch (AI_TEAM_VIDEO_ENGINE, default frames) ----
+    const teamEnv = teamEngineConfigFromEnv((k) => Deno.env.get(k));
+    const geminiCfg = teamEnv.engine === "frames" ? null : geminiConfigFromEnv((k) => Deno.env.get(k));
+    let videoPath: string | null = null;
+    if (teamEnv.engine !== "frames" && geminiCfg) {
+      // Looked up only when Gemini may run, so the default path reads exactly
+      // the same columns as before.
+      const { data: pathRow, error: pathError } = await service
+        .from("team_videos")
+        .select("storage_path, video_url")
+        .eq("id", videoId)
+        .single();
+      if (pathError) console.warn("Team video path lookup failed:", pathError.message);
+      videoPath = pathRow ? teamVideoObjectPath(pathRow as { storage_path?: string | null; video_url?: string | null }) : null;
+    }
+    const plan = planEngineRun(teamEnv.engine, { hasGeminiKey: Boolean(geminiCfg), hasClip: Boolean(videoPath) });
+    if (plan.fallbackReason) {
+      console.warn(`AI_TEAM_VIDEO_ENGINE=${teamEnv.engine} but ${plan.fallbackReason} - using frames`);
     }
 
-    return new Response(JSON.stringify(aggregate), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (e) {
-    await failBatch((e as Error).message);
-    return new Response(JSON.stringify({ error: (e as Error).message }), {
-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    /** Gemini over the stored team video (up to 120 s). Raw text + timing/usage. */
+    const runGeminiEngine = async () => {
+      const started = Date.now();
+      const { data: signed, error: signError } = await service.storage
+        .from(TEAM_VIDEOS_BUCKET)
+        .createSignedUrl(videoPath!, 600);
+      if (signError || !signed?.signedUrl) {
+        throw new Error(`Team video could not be signed: ${signError?.message ?? "no URL"}`);
+      }
+      const bytes = await fetchVideoBytesCapped(signed.signedUrl);
+      const window = teamClipWindow(durationMs);
+      const videoPrompt = `${ROLE_LINE} watching ONE video clip of a rider's breakaway run for a TEAM review (up to ${TEAM_MAX_CLIP_MS / 1000} seconds).
+${tags ? `Run context: ${tags}\n` : ""}${durationMs ? `Total video length ~${durationMs} ms (${formatMsAsClock(durationMs)}).` : ""}
+${turnLines ? `\nESTIMATED PHASE WINDOWS:\n${turnLines}` : ""}
+
+This is real video of ONE breakaway roping run (start, rate, throw, catch, string break, stop). Be evidence-based: never describe something you cannot see, and use the confidence fields (0..1) to express uncertainty. It is better to report two faults you can actually see than six you inferred.
+
+${coachingRules('cite the video time (m:ss) for every claim, e.g. "0:12-0:14: ..."', "video timeline")}`;
+      console.log(`Calling Gemini (${geminiCfg!.model}, ${geminiCfg!.fps} fps, ${geminiCfg!.mediaResolution}) for team video:`, videoId);
+      const result = await runGeminiVideoAnalysis(
+        {
+          bytes,
+          mimeType: videoMimeFromPath(videoPath!),
+          prompt: videoPrompt,
+          schema: TEAM_VIDEO_ANALYSIS_SCHEMA,
+          startMs: window.startMs,
+          endMs: window.endMs,
+          maxClipMs: TEAM_MAX_CLIP_MS,
+        },
+        geminiCfg!,
+      );
+      return { ...result, ms: Date.now() - started };
+    };
+
+    let analysisText: string;
+    let engineUsed: "frames" | "gemini" = "frames";
+    let engineFallback: string | null = plan.fallbackReason;
+
+    if (plan.primary === "gemini") {
+      try {
+        const g = await runGeminiEngine();
+        parseTeamAnalysisText(g.text, "gemini"); // validate before trusting it
+        analysisText = g.text;
+        engineUsed = "gemini";
+        console.log("Gemini team analysis ok:", videoId, g.model, g.usedFallback ? "(fallback model)" : "", g.transport);
+      } catch (geminiError) {
+        engineFallback = errorText(geminiError);
+        console.error("Gemini failed for team video, falling back to frames:", videoId, engineFallback);
+        analysisText = await runFramesEngine();
+      }
+    } else if (plan.runGemini) {
+      // both: run in parallel; the team gets frames, both go to the comparison table.
+      const framesStarted = Date.now();
+      let framesMs: number | null = null;
+      const [framesRes, geminiRes] = await Promise.allSettled([
+        runFramesEngine().finally(() => {
+          framesMs = Date.now() - framesStarted;
+        }),
+        runGeminiEngine(),
+      ]);
+      let geminiResult: Record<string, unknown> | null = null;
+      let geminiError: string | null = null;
+      if (geminiRes.status === "fulfilled") {
+        try {
+          geminiResult = finalizeTeamAnalysis(parseTeamAnalysisText(geminiRes.value.text, "gemini")).analysisData;
+        } catch (e) {
+          geminiError = errorText(e);
+        }
+      } else {
+        geminiError = errorText(geminiRes.reason);
+      }
+      let framesResult: Record<string, unknown> | null = null;
+      let framesError: string | null = null;
+      if (framesRes.status === "fulfilled") {
+        try {
+          framesResult = finalizeTeamAnalysis(parseTeamAnalysisText(framesRes.value, "frames")).analysisData;
+        } catch (e) {
+          framesError = errorText(e);
+        }
+      } else {
+        framesError = errorText(framesRes.reason);
+      }
+      try {
+        const { error: cmpError } = await service.from("analysis_engine_comparisons").insert(
+          buildTeamComparisonRow({
+            teamVideoId: videoId,
+            userId,
+            framesModel: openaiModel,
+            geminiModel: geminiRes.status === "fulfilled" ? geminiRes.value.model : geminiCfg!.model,
+            framesResult,
+            geminiResult,
+            framesError,
+            geminiError,
+            framesMs,
+            geminiMs: geminiRes.status === "fulfilled" ? geminiRes.value.ms : null,
+            geminiUsage: geminiRes.status === "fulfilled" ? geminiRes.value.usage : null,
+            videoPath,
+          }) as never, // untyped client (same as the other inserts here)
+        );
+        // Never blocks the team result (e.g. migration 126 not applied yet).
+        if (cmpError) console.warn("Team engine comparison insert failed:", cmpError.message);
+      } catch (e) {
+        console.warn("Team engine comparison insert threw:", errorText(e));
+      }
+      if (framesRes.status === "rejected") throw framesRes.reason;
+      analysisText = framesRes.value;
+    } else {
+      analysisText = await runFramesEngine();
+    }
+
+    const { analysisData, gate } = finalizeTeamAnalysis(parseTeamAnalysisText(analysisText, engineUsed));
+    if (teamEnv.engine !== "frames") {
+      analysisData.engine_used = engineUsed;
+      if (engineFallback) analysisData.engine_fallback = true;
+    }
+    if (!gate.accepted) {
+      // Not a breakaway run: return the analysis to the team pool.
+      await refundCredit(service, creditLedgerId, "gate_rejected");
+      creditLedgerId = null;
+    }
+    const finalMistakes = analysisData.mistakes as unknown[];
+
+    const timestamps = Array.isArray(analysisData.timestamps) ? analysisData.timestamps : [];
+    const confidence =
+      typeof analysisData.confidence === "number" ? analysisData.confidence : null;
+
+    const { error: upsertError } = await service.from("run_analysis_results").upsert(
+      {
+        video_id: videoId,
+        analysis_data: analysisData,
+        mistakes_identified: finalMistakes,
+        timestamps,
+        confidence_score: confidence,
+        taxonomy_version: FAULT_TAXONOMY_VERSION,
+        analyzed_at: new Date().toISOString(),
+      },
+      { onConflict: "video_id" },
+    );
+    if (upsertError) {
+      throw new Error(`Failed to store analysis result: ${upsertError.message}`);
+    }
+
+    await service.from("team_videos").update({ status: "completed" }).eq("id", videoId);
+    await refreshBatchProgress(service, batchId);
+
+    return new Response(
+      JSON.stringify({ success: true, video_id: videoId, analysis: analysisData }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  } catch (error) {
+    console.error("analyze-team-video error:", error);
+
+    // A failed analysis never costs the team pool.
+    if (serviceRef) await refundCredit(serviceRef, creditLedgerId, "analysis_failed");
+
+    if (serviceRef && videoId) {
+      try {
+        await serviceRef.from("team_videos").update({ status: "failed" }).eq("id", videoId);
+        if (batchId) await refreshBatchProgress(serviceRef, batchId);
+      } catch (markFailure) {
+        console.error("Failed to mark team video failed:", markFailure);
+      }
+    }
+
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: publicErrorMessage(error),
+      }),
+      {
+        status: error instanceof CreditCheckUnavailableError ? 503 : 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   }
 });

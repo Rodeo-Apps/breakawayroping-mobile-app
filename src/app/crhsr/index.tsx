@@ -1,5 +1,6 @@
-import { CrhsrIndexScreen } from '@/screens/crhsr/CrhsrIndexScreen';
+import React from "react";
+import { ClaimSchoolScreen } from "@/screens/crhsr";
 
 export default function CrhsrIndexRoute() {
-  return <CrhsrIndexScreen />;
+  return <ClaimSchoolScreen />;
 }

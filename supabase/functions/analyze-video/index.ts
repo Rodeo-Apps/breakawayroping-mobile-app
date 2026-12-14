@@ -465,7 +465,7 @@ Deno.serve(async (req: Request) => {
     // The video-frames bucket is private as of migration 098, so the public
     // URLs the client builds no longer resolve. Sign them for OpenAI.
     const imageUrls = rawFrameUrls
-      ? await signAll(supabase, rawFrameUrls, "video-frames", 900, user.id)
+      ? await signAll(supabase, rawFrameUrls, "video-frames", user.id)
       : null;
 
     if (!imageUrls || imageUrls.length === 0) {

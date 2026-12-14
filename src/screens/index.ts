@@ -34,3 +34,5 @@ export { MoreScreen } from './More';
 export * from './baseline';
 export * from './crhsr';
 export * from './team-analysis';
+export { default as JoinTeamScreen } from './JoinTeam';
+export { default as SponsorCodeScreen } from './SponsorCode';

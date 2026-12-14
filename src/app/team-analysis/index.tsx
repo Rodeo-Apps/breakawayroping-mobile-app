@@ -1,5 +1,6 @@
-import { TeamsListScreen } from '@/screens/team-analysis/TeamsListScreen';
+import React from "react";
+import { TeamsListScreen } from "@/screens/team-analysis";
 
-export default function TeamsListRoute() {
+export default function TeamAnalysisIndexRoute() {
   return <TeamsListScreen />;
 }

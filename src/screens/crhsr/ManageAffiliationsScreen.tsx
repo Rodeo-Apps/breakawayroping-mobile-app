@@ -1,133 +1,227 @@
-import { useState } from 'react';
+import React, { useState } from "react";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
+  Avatar,
+  EmptyState,
+  Loader,
+  ScreenWrapper,
+} from "@/components";
+import { Typography } from "@/utils/typography";
+import { showAlert } from "@/utils/toast";
+import {
+  decideSchoolAffiliation,
+  decideTeamJoin,
+  usePendingApprovals,
+} from "@/services/supabase/crhsr";
+import type {
+  PendingSchoolAffiliation,
+  TeamJoinRequest,
+} from "@/services/supabase/crhsr";
 
-import { EmptyState } from '@/components/ui/EmptyState';
-import { colors, radius, spacing } from '@/constants/theme';
-import { useAuth } from '@/contexts/AuthContext';
-import { useSchoolRoster } from '@/services/supabase/useSchoolRoster';
-import { useRegisterSchool } from '@/services/supabase/useRegisterSchool';
+const displayName = (full: string | null, name: string | null) =>
+  full?.trim() || name?.trim() || "Athlete";
 
-export function ManageAffiliationsScreen() {
-  const { profile } = useAuth();
-  const { school, roster, loading, error, refetch } = useSchoolRoster(profile?.school_id ?? undefined);
-  const { setAffiliationStatus, submitting } = useRegisterSchool();
+const ManageAffiliationsScreen = () => {
+  const params = useLocalSearchParams<{ schoolId?: string }>();
+  const schoolId = typeof params.schoolId === "string" ? params.schoolId : undefined;
+
+  const {
+    schoolAffiliations,
+    teamJoinRequests,
+    totalPending,
+    loading,
+    error,
+    reload,
+  } = usePendingApprovals(schoolId);
+
   const [refreshing, setRefreshing] = useState(false);
-
-  const verified = roster.filter((r) => r.status === 'verified');
-  const pending = roster.filter((r) => r.status === 'pending');
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refetch();
+    await reload();
     setRefreshing(false);
   };
 
-  const remove = async (id: string) => {
-    const ok = await setAffiliationStatus(id, 'withdrawn');
-    if (ok) refetch();
+  const handleAffiliation = async (
+    item: PendingSchoolAffiliation,
+    approve: boolean,
+  ) => {
+    setBusyId(item.id);
+    try {
+      await decideSchoolAffiliation(item.id, approve);
+      showAlert(approve ? "Athlete approved" : "Request declined", "success");
+      await reload();
+    } catch (e: any) {
+      showAlert(e?.message || "Action failed", "error");
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  if (!profile?.school_id) {
+  const handleTeamJoin = async (item: TeamJoinRequest, approve: boolean) => {
+    setBusyId(item.id);
+    try {
+      await decideTeamJoin(item.id, approve);
+      showAlert(approve ? "Added to team" : "Request declined", "success");
+      await reload();
+    } catch (e: any) {
+      showAlert(e?.message || "Action failed", "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const ActionRow = ({
+    id,
+    title,
+    subtitle,
+    note,
+    avatarUri,
+    onApprove,
+    onDeny,
+  }: {
+    id: string;
+    title: string;
+    subtitle: string;
+    note?: string | null;
+    avatarUri?: string | null;
+    onApprove: () => void;
+    onDeny: () => void;
+  }) => {
+    const busy = busyId === id;
     return (
-      <ScrollView style={st.container} contentContainerStyle={st.content}>
-        <EmptyState title="No school linked" body="Register as a coach for a school to manage a team." />
-      </ScrollView>
+      <View className="bg-card rounded-3xl p-4 mb-3 gap-y-3">
+        <View className="flex-row items-center gap-x-3">
+          <Avatar uri={avatarUri || undefined} name={title} className="w-11 h-11" />
+          <View className="flex-1">
+            <Typography.SubHeading2
+              className="text-primaryText"
+              textProps={{ numberOfLines: 1 }}
+            >
+              {title}
+            </Typography.SubHeading2>
+            <Typography.Body2
+              className="text-secondaryText"
+              textProps={{ numberOfLines: 1 }}
+            >
+              {subtitle}
+            </Typography.Body2>
+          </View>
+        </View>
+        {note ? (
+          <Typography.Body2 className="text-secondaryText italic">
+            “{note}”
+          </Typography.Body2>
+        ) : null}
+        <View className="flex-row gap-x-3">
+          <Pressable
+            disabled={busy}
+            onPress={onDeny}
+            className="flex-1 bg-background-secondary rounded-full py-3 items-center"
+          >
+            <Typography.Body2 className="text-primaryText">Decline</Typography.Body2>
+          </Pressable>
+          <Pressable
+            disabled={busy}
+            onPress={onApprove}
+            className="flex-1 bg-primary rounded-full py-3 items-center"
+          >
+            <Typography.Body2 className="text-onPrimary">
+              {busy ? "..." : "Approve"}
+            </Typography.Body2>
+          </Pressable>
+        </View>
+      </View>
     );
-  }
+  };
 
   return (
-    <ScrollView
-      style={st.container}
-      contentContainerStyle={st.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-    >
-      <Text style={st.title}>Manage my team</Text>
-      {school ? (
-        <TouchableOpacity onPress={() => router.push(`/crhsr/${school.id}`)}>
-          <Text style={st.sub}>{school.name} — view public profile ›</Text>
-        </TouchableOpacity>
-      ) : null}
+    <ScreenWrapper>
+      {/* Header */}
+      <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+        <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Ionicons name="chevron-back" size={26} color="#000" />
+        </Pressable>
+        <Typography.Heading3 className="text-primaryText">
+          Approvals
+        </Typography.Heading3>
+        <View style={{ width: 26 }} />
+      </View>
 
       {loading ? (
-        <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
+        <Loader message="Loading requests..." />
       ) : error ? (
-        <EmptyState title="Could not load" body={error} actionLabel="Retry" onAction={refetch} />
+        <EmptyState
+          icon={<Ionicons name="warning-outline" size={40} color="#ef4444" />}
+          message={error}
+        />
+      ) : totalPending === 0 ? (
+        <EmptyState
+          icon={<Ionicons name="checkmark-done-outline" size={48} color="#9f9f9f" />}
+          message="You're all caught up! No pending requests right now."
+        />
       ) : (
-        <>
-          {pending.length > 0 ? (
-            <View style={st.pendingBanner}>
-              <Text style={st.pendingText}>
-                {pending.length} athlete{pending.length === 1 ? '' : 's'} awaiting verification
-              </Text>
-              <TouchableOpacity onPress={() => router.push('/crhsr/verify')}>
-                <Text style={st.link}>Review ›</Text>
-              </TouchableOpacity>
-            </View>
+        <ScrollView
+          className="flex-1 px-5"
+          contentContainerClassName="pb-10"
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+        >
+          {schoolAffiliations.length > 0 ? (
+            <>
+              <Typography.SubHeading1 className="text-primaryText mb-3 mt-2">
+                School affiliations
+              </Typography.SubHeading1>
+              {schoolAffiliations.map((item) => (
+                <ActionRow
+                  key={item.id}
+                  id={item.id}
+                  title={displayName(item.athlete?.full_name ?? null, item.athlete?.name ?? null)}
+                  subtitle={
+                    item.school_name
+                      ? `Wants to join ${item.school_name}`
+                      : "Wants to join your school"
+                  }
+                  note={item.note}
+                  avatarUri={item.athlete?.avatar_url}
+                  onApprove={() => handleAffiliation(item, true)}
+                  onDeny={() => handleAffiliation(item, false)}
+                />
+              ))}
+            </>
           ) : null}
 
-          <Text style={st.sectionTitle}>Verified roster ({verified.length})</Text>
-          {verified.length === 0 ? (
-            <Text style={st.muted}>No verified athletes yet.</Text>
-          ) : (
-            verified.map((a, i) => (
-              <View key={a.id} style={st.row}>
-                <Text style={st.rank}>{i + 1}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={st.name}>{a.name}</Text>
-                  <Text style={st.meta}>
-                    {a.role} · {a.season_points} pts
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={() => remove(a.id)} disabled={submitting}>
-                  <Text style={st.remove}>Remove</Text>
-                </TouchableOpacity>
-              </View>
-            ))
-          )}
-        </>
+          {teamJoinRequests.length > 0 ? (
+            <>
+              <Typography.SubHeading1 className="text-primaryText mb-3 mt-4">
+                Team join requests
+              </Typography.SubHeading1>
+              {teamJoinRequests.map((item) => (
+                <ActionRow
+                  key={item.id}
+                  id={item.id}
+                  title={displayName(item.requester?.full_name ?? null, item.requester?.name ?? null)}
+                  subtitle={
+                    item.team_name
+                      ? `Wants to join ${item.team_name}`
+                      : "Wants to join a team"
+                  }
+                  note={item.message}
+                  avatarUri={item.requester?.avatar_url}
+                  onApprove={() => handleTeamJoin(item, true)}
+                  onDeny={() => handleTeamJoin(item, false)}
+                />
+              ))}
+            </>
+          ) : null}
+        </ScrollView>
       )}
-    </ScrollView>
+    </ScreenWrapper>
   );
-}
+};
 
-const st = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.screenX, gap: 12 },
-  title: { fontSize: 24, fontWeight: '700', color: colors.text },
-  sub: { fontSize: 14, color: colors.accent, fontWeight: '600' },
-  pendingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.cardPad,
-    borderWidth: 1,
-    borderColor: colors.warning,
-  },
-  pendingText: { fontSize: 14, color: colors.text, fontWeight: '600' },
-  link: { color: colors.accent, fontWeight: '700', fontSize: 13 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 6 },
-  muted: { fontSize: 14, color: colors.muted },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    gap: 12,
-  },
-  rank: { fontSize: 14, fontWeight: '700', color: colors.accent, width: 24 },
-  name: { fontSize: 15, color: colors.text, fontWeight: '600' },
-  meta: { fontSize: 13, color: colors.muted },
-  remove: { fontSize: 13, color: colors.danger, fontWeight: '600' },
-});
+export default ManageAffiliationsScreen;

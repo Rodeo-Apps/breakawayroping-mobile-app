@@ -40,6 +40,14 @@ export function ProfileScreen() {
           <Text style={s.rowText}>Team analysis</Text>
           <Text style={s.chevron}>›</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={s.row} onPress={() => router.push('/join-team')}>
+          <Text style={s.rowText}>Join a team</Text>
+          <Text style={s.chevron}>›</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={s.row} onPress={() => router.push('/sponsor-code')}>
+          <Text style={s.rowText}>Sponsor code</Text>
+          <Text style={s.chevron}>›</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={s.row} onPress={() => router.push('/crhsr')}>
           <Text style={s.rowText}>College &amp; high school rodeo</Text>
           <Text style={s.chevron}>›</Text>

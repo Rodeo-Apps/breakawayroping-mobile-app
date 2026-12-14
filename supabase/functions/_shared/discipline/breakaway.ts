@@ -93,6 +93,10 @@ export const SCORING_TO_FAULT: Record<string, string[]> = {
   NO_RELEASE: ["rope_did_not_release"],
 };
 
+export function faultLabel(code: string): string {
+  return FAULTS.find((f) => f.code === code)?.label ?? "Other";
+}
+
 export function normalizeFaultCode(v: unknown): string {
   const s = String(v ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   return FAULT_CODES.includes(s) ? s : "other";

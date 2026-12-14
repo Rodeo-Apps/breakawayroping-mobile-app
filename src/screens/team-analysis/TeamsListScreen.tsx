@@ -1,146 +1,235 @@
-import { useState } from 'react';
+import React, { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
+  Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
+} from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useCSSVariable } from "uniwind";
+import {
+  Button,
+  EmptyState,
+  Input,
+  Loader,
+  ScreenWrapper,
+  TextArea,
+} from "@/components";
+import { Typography } from "@/utils/typography";
+import { useAuth } from "@/provider/AuthProvider";
+import { showAlert } from "@/utils/toast";
+import { useTeams } from "@/services/supabase/team-analysis";
+import type { CoachingTeamWithMeta, TeamType } from "@/services/supabase/team-analysis";
+import { PremiumCoachGate } from "./components/PremiumCoachGate";
 
-import { EmptyState } from '@/components/ui/EmptyState';
-import { colors, radius, spacing } from '@/constants/theme';
-import { useTeams } from '@/services/supabase/useTeams';
-import { PremiumCoachGate } from './components/PremiumCoachGate';
+type FilterKey = "all" | "school" | "custom";
 
-function TeamsListInner() {
-  const { teams, loading, error, refetch, createTeam } = useTeams();
+const TeamCard = ({ team }: { team: CoachingTeamWithMeta }) => {
+  const primary = useCSSVariable("--color-primary") as string;
+  const accent = useCSSVariable("--color-accent") as string;
+  const isSchool = team.team_type === "school";
+  return (
+    <Pressable
+      onPress={() => router.push(`/team-analysis/${team.id}`)}
+      className="bg-card rounded-3xl p-4 mb-3 flex-row items-center gap-x-3"
+    >
+      <View
+        className="w-12 h-12 rounded-2xl items-center justify-center"
+        style={{ backgroundColor: isSchool ? `${primary}22` : `${accent}22` }}
+      >
+        <Ionicons
+          name={isSchool ? "school" : "people"}
+          size={24}
+          color={isSchool ? primary : accent}
+        />
+      </View>
+      <View className="flex-1">
+        <Typography.SubHeading2 className="text-primaryText" textProps={{ numberOfLines: 1 }}>
+          {team.name}
+        </Typography.SubHeading2>
+        <Typography.Body2 className="text-secondaryText" textProps={{ numberOfLines: 1 }}>
+          {isSchool
+            ? team.school_name || "School team"
+            : "Custom coaching team"}
+          {typeof team.member_count === "number"
+            ? ` · ${team.member_count} member${team.member_count === 1 ? "" : "s"}`
+            : ""}
+        </Typography.Body2>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color="#9f9f9f" />
+    </Pressable>
+  );
+};
+
+const TeamsListScreen = () => {
+  const { profile } = useAuth();
+  const params = useLocalSearchParams<{ schoolId?: string; filter?: string }>();
+  const schoolId = typeof params.schoolId === "string" ? params.schoolId : undefined;
+  const primary = useCSSVariable("--color-primary") as string;
+
+  const [filter, setFilter] = useState<FilterKey>(
+    params.filter === "school" || params.filter === "custom"
+      ? (params.filter as FilterKey)
+      : "all",
+  );
+
+  const { teams, loading, error, reload, create } = useTeams(
+    schoolId ? { schoolId } : undefined,
+  );
+
   const [refreshing, setRefreshing] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+
+  const filtered = useMemo(() => {
+    if (filter === "all") return teams;
+    return teams.filter((t) => t.team_type === filter);
+  }, [teams, filter]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refetch();
+    await reload();
     setRefreshing(false);
   };
 
   const onCreate = async () => {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      showAlert("Please enter a team name", "warning");
+      return;
+    }
     setCreating(true);
-    const ok = await createTeam(name);
-    setCreating(false);
-    if (ok) {
-      setName('');
-      setShowForm(false);
-    } else {
-      Alert.alert('Could not create team', 'Please try again.');
+    try {
+      // School-team creation requires picking a school; this quick-create makes
+      // a custom coaching team. School teams are created from the school page.
+      const team = await create({
+        name: name.trim(),
+        description: description.trim() || null,
+        team_type: schoolId ? ("school" as TeamType) : ("custom" as TeamType),
+        school_id: schoolId ?? null,
+      });
+      setShowCreate(false);
+      setName("");
+      setDescription("");
+      showAlert("Team created", "success");
+      router.push(`/team-analysis/${team.id}`);
+    } catch (e: any) {
+      showAlert(e?.message || "Failed to create team", "error");
+    } finally {
+      setCreating(false);
     }
   };
 
-  return (
-    <ScrollView
-      style={st.container}
-      contentContainerStyle={st.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
-    >
-      <View style={st.headerRow}>
-        <Text style={st.title}>Team Analysis</Text>
-        <TouchableOpacity style={st.addBtn} onPress={() => setShowForm((v) => !v)}>
-          <Text style={st.addBtnText}>{showForm ? 'Close' : '+ New team'}</Text>
-        </TouchableOpacity>
-      </View>
-      <Text style={st.sub}>Review your roster&apos;s runs with AI coaching cues.</Text>
+  const renderFilterTab = (k: FilterKey, label: string) => {
+    const active = filter === k;
+    return (
+      <Pressable
+        key={k}
+        onPress={() => setFilter(k)}
+        className={`px-4 py-2 rounded-full ${active ? "bg-primary" : "bg-card"}`}
+      >
+        <Typography.Body2 className={active ? "text-onPrimary" : "text-secondaryText"}>
+          {label}
+        </Typography.Body2>
+      </Pressable>
+    );
+  };
 
-      {showForm ? (
-        <View style={st.form}>
-          <TextInput
-            style={st.input}
-            value={name}
-            onChangeText={setName}
-            placeholder="Team name"
-            placeholderTextColor={colors.muted}
-          />
-          <TouchableOpacity style={[st.saveBtn, creating && st.disabled]} onPress={onCreate} disabled={creating}>
-            <Text style={st.saveBtnText}>{creating ? 'Creating…' : 'Create team'}</Text>
-          </TouchableOpacity>
+  return (
+    <PremiumCoachGate profile={profile}>
+      <ScreenWrapper>
+        {/* Header */}
+        <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+          <Pressable onPress={() => router.back()} hitSlop={10}>
+            <Ionicons name="chevron-back" size={26} color="#000" />
+          </Pressable>
+          <Typography.Heading3 className="text-primaryText">Teams</Typography.Heading3>
+          <Pressable onPress={() => setShowCreate(true)} hitSlop={10}>
+            <Ionicons name="add-circle" size={28} color={primary} />
+          </Pressable>
         </View>
-      ) : null}
 
-      {loading ? (
-        <ActivityIndicator color={colors.accent} style={{ marginTop: 24 }} />
-      ) : error ? (
-        <EmptyState title="Could not load teams" body={error} actionLabel="Retry" onAction={refetch} />
-      ) : teams.length === 0 ? (
-        <EmptyState
-          title="No teams yet"
-          body="Create a team to start reviewing your athletes' runs together."
-          actionLabel="Create a team"
-          onAction={() => setShowForm(true)}
-        />
-      ) : (
-        teams.map((t) => (
-          <TouchableOpacity key={t.id} style={st.card} onPress={() => router.push(`/team-analysis/${t.id}`)}>
-            <Text style={st.cardTitle}>{t.name}</Text>
-            <Text style={st.cardMeta}>
-              {t.member_count} member{t.member_count === 1 ? '' : 's'} · {t.role}
-            </Text>
-          </TouchableOpacity>
-        ))
-      )}
-    </ScrollView>
-  );
-}
+        {/* Filters */}
+        <View className="flex-row gap-x-2 px-5 pb-3">
+          {renderFilterTab("all", "All")}
+          {renderFilterTab("school", "School")}
+          {renderFilterTab("custom", "Custom")}
+        </View>
 
-export function TeamsListScreen() {
-  return (
-    <PremiumCoachGate>
-      <TeamsListInner />
+        {loading ? (
+          <Loader message="Loading teams..." />
+        ) : error ? (
+          <EmptyState
+            icon={<Ionicons name="warning-outline" size={40} color="#ef4444" />}
+            message={error}
+          />
+        ) : filtered.length === 0 ? (
+          <View className="flex-1">
+            <EmptyState
+              icon={<Ionicons name="people-outline" size={48} color="#9f9f9f" />}
+              message="No teams yet. Create a coaching team to start uploading and analyzing team videos."
+            />
+            <View className="px-5">
+              <Button title="Create a team" onPress={() => setShowCreate(true)} />
+            </View>
+          </View>
+        ) : (
+          <ScrollView
+            className="flex-1 px-5"
+            contentContainerClassName="pb-10"
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            }
+          >
+            {filtered.map((t) => (
+              <TeamCard key={t.id} team={t} />
+            ))}
+          </ScrollView>
+        )}
+
+        {/* Create modal */}
+        <Modal
+          visible={showCreate}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowCreate(false)}
+        >
+          <View className="flex-1 justify-end bg-black/40">
+            <View className="bg-background rounded-t-3xl p-5 gap-y-4">
+              <View className="flex-row items-center justify-between">
+                <Typography.Heading3 className="text-primaryText">
+                  New team
+                </Typography.Heading3>
+                <Pressable onPress={() => setShowCreate(false)} hitSlop={10}>
+                  <Ionicons name="close" size={24} color="#000" />
+                </Pressable>
+              </View>
+              <Input
+                label="Team name"
+                placeholder="e.g. Varsity Breakaway Squad"
+                value={name}
+                onChangeText={setName}
+              />
+              <TextArea
+                label="Description (optional)"
+                placeholder="What is this team about?"
+                value={description}
+                onChangeText={setDescription}
+              />
+              <Button
+                title="Create team"
+                onPress={onCreate}
+                loading={creating}
+              />
+            </View>
+          </View>
+        </Modal>
+      </ScreenWrapper>
     </PremiumCoachGate>
   );
-}
+};
 
-const st = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.screenX, gap: 14 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 24, fontWeight: '700', color: colors.text },
-  sub: { fontSize: 14, color: colors.muted, lineHeight: 20 },
-  addBtn: { backgroundColor: colors.accent, borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8 },
-  addBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  form: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.cardPad,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 12,
-  },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    padding: 12,
-    color: colors.text,
-    fontSize: 15,
-  },
-  saveBtn: { backgroundColor: colors.accent, borderRadius: radius.control, padding: 14, alignItems: 'center' },
-  saveBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  disabled: { opacity: 0.6 },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.cardPad,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 4,
-  },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-  cardMeta: { fontSize: 13, color: colors.muted },
-});
+export default TeamsListScreen;

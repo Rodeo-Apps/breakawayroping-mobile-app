@@ -1,6 +1,5 @@
 export { default as ClaimSchoolScreen } from "./ClaimSchoolScreen";
-export { CrhsrIndexScreen } from "./CrhsrIndexScreen";
-export { SchoolRegistrationScreen } from "./SchoolRegistrationScreen";
-export { CoachVerificationScreen } from "./CoachVerificationScreen";
-export { SchoolProfileScreen } from "./SchoolProfileScreen";
-export { ManageAffiliationsScreen } from "./ManageAffiliationsScreen";
+export { default as SchoolRegistrationScreen } from "./SchoolRegistrationScreen";
+export { default as CoachVerificationScreen } from "./CoachVerificationScreen";
+export { default as SchoolProfileScreen } from "./SchoolProfileScreen";
+export { default as ManageAffiliationsScreen } from "./ManageAffiliationsScreen";

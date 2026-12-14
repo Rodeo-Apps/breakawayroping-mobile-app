@@ -1,4 +1,5 @@
-import { TeamDetailScreen } from '@/screens/team-analysis/TeamDetailScreen';
+import React from "react";
+import { TeamDetailScreen } from "@/screens/team-analysis";
 
 export default function TeamDetailRoute() {
   return <TeamDetailScreen />;

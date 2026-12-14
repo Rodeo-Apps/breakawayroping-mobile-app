@@ -176,11 +176,10 @@ export async function signAll(
   defaultBucket: string,
   ownerId: string,
   expiresInSeconds = 900,
-  ownerUserId?: string,
 ): Promise<string[]> {
   const signed = await Promise.all(
     values.map((v) =>
-      toSignedUrl(service, v, defaultBucket, expiresInSeconds, ownerUserId),
+      toSignedUrl(service, v, defaultBucket, expiresInSeconds, ownerId),
     ),
   );
   return signed.filter((v): v is string => typeof v === "string" && v.length > 0);

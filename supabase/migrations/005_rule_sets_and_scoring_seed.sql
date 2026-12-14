@@ -1,7 +1,7 @@
 -- 005 rule_sets + scoring seed for breakawayroping-mobile-app
 --
 -- Wires the scoring engine to real, dated, citable rule data on the SHARED
--- Rodeo Apps Supabase project (qptqfjtwonnfdaqlmrhj). Every rule is DATA and
+-- Rodeo Apps Supabase project (xvqdxghqmgvsygaulzub). Every rule is DATA and
 -- every outcome cites its rule (see src/lib/scoring/types.ts).
 --
 -- Idempotent and self-contained: creates the rule versioning tables if they
@@ -9,6 +9,25 @@
 -- times, and seeds the WPRA/PRCA/WRCA 2026 rule sets.
 
 begin;
+
+-- breakaway_runs is the one Breakaway-only table. Create it here (same shape as
+-- 003) so this file can be applied on the shared project WITHOUT 001-004/006/007.
+create table if not exists public.breakaway_runs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  time_seconds numeric,
+  catch_type text,
+  barrier_broken boolean not null default false,
+  flag_dropped boolean not null default false,
+  horse_name text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+create index if not exists breakaway_runs_user_idx on public.breakaway_runs (user_id, created_at desc);
+alter table public.breakaway_runs enable row level security;
+drop policy if exists "breakaway_runs_owner_all" on public.breakaway_runs;
+create policy "breakaway_runs_owner_all" on public.breakaway_runs
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- Rule versioning tables (no-op if the shared project already has them).
 create table if not exists public.rule_sets (

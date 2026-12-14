@@ -1,136 +1,166 @@
-import { useState } from 'react';
+import React, { useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import {
-  ActivityIndicator,
-  Alert,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
+  Button,
+  Dropdown,
+  Input,
+  ScreenWrapper,
+} from "@/components";
+import { Typography } from "@/utils/typography";
+import { showAlert } from "@/utils/toast";
+import { createSchool, claimSchoolStaff } from "@/services/supabase/crhsr";
+import type { SchoolType } from "@/services/supabase/crhsr";
 
-import { colors, radius, spacing } from '@/constants/theme';
-import { useCrhsrSchools } from '@/services/supabase/useCrhsrSchools';
-import { useRegisterSchool } from '@/services/supabase/useRegisterSchool';
-import type { School } from '@/services/supabase/useCrhsr';
+const TYPE_OPTIONS = [
+  { label: "College / University", value: "college" },
+  { label: "High School", value: "high_school" },
+];
 
-export function SchoolRegistrationScreen() {
-  const [query, setQuery] = useState('');
-  const { schools, loading } = useCrhsrSchools(query);
-  const { register, submitting } = useRegisterSchool();
-
-  const [selected, setSelected] = useState<School | null>(null);
-  const [role, setRole] = useState<'athlete' | 'coach'>('athlete');
+const SchoolRegistrationScreen = () => {
+  const [name, setName] = useState("");
+  const [type, setType] = useState<SchoolType>("college");
+  const [state, setState] = useState("");
+  const [city, setCity] = useState("");
+  const [association, setAssociation] = useState("");
+  const [mascot, setMascot] = useState("");
+  const [colors, setColors] = useState("");
+  const [website, setWebsite] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const onSubmit = async () => {
-    if (!selected) {
-      Alert.alert('Pick a school', 'Search and select your school first.');
+    if (!name.trim()) {
+      showAlert("Please enter the school name", "warning");
       return;
     }
-    const ok = await register({ schoolId: selected.id, role });
-    if (ok) {
-      Alert.alert(
-        'Registered',
-        role === 'coach'
-          ? 'You are set up as a coach for this school.'
-          : 'Your registration is pending verification by a school coach.',
+    setSaving(true);
+    try {
+      const school = await createSchool({
+        name: name.trim(),
+        type,
+        state: state.trim() || null,
+        city: city.trim() || null,
+        association: association.trim() || null,
+        mascot: mascot.trim() || null,
+        colors: colors.trim() || null,
+        website: website.trim() || null,
+      });
+
+      await claimSchoolStaff(school.id, "coach");
+
+      showAlert(
+        "School page created. Coach tools unlock when you redeem the sponsor code Rodeo Apps sent you.",
+        "success",
       );
-      router.back();
-    } else {
-      Alert.alert('Could not register', 'Please try again.');
+      router.replace("/sponsor-code" as never);
+    } catch (e: any) {
+      showAlert(e?.message || "Failed to create school", "error");
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <ScrollView style={st.container} contentContainerStyle={st.content}>
-      <Text style={st.title}>Register with a school</Text>
-
-      <View style={st.field}>
-        <Text style={st.label}>Search schools</Text>
-        <TextInput
-          style={st.input}
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Type a school name…"
-          placeholderTextColor={colors.muted}
-        />
+    <ScreenWrapper>
+      {/* Header */}
+      <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+        <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Ionicons name="chevron-back" size={26} color="#000" />
+        </Pressable>
+        <Typography.Heading3 className="text-primaryText">
+          New School Page
+        </Typography.Heading3>
+        <View style={{ width: 26 }} />
       </View>
 
-      {loading ? (
-        <ActivityIndicator color={colors.accent} />
-      ) : (
-        schools.map((s) => (
-          <TouchableOpacity
-            key={s.id}
-            style={[st.schoolRow, selected?.id === s.id && st.schoolRowActive]}
-            onPress={() => setSelected(s)}
-          >
-            <Text style={st.schoolName}>{s.name}</Text>
-            <Text style={st.schoolMeta}>
-              {[s.level === 'college' ? 'College' : 'High school', s.association, s.state]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </TouchableOpacity>
-        ))
-      )}
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          className="flex-1 px-5"
+          contentContainerClassName="pb-10 gap-y-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <Typography.Body2 className="text-secondaryText">
+            Create the page for your program. Coach tools and your riders&apos; free
+            Premium come from the sponsor code Rodeo Apps sends you.
+          </Typography.Body2>
 
-      <View style={st.field}>
-        <Text style={st.label}>I am registering as</Text>
-        <View style={st.chips}>
-          {(['athlete', 'coach'] as const).map((r) => (
-            <TouchableOpacity
-              key={r}
-              style={[st.chip, role === r && st.chipActive]}
-              onPress={() => setRole(r)}
-            >
-              <Text style={[st.chipText, role === r && st.chipTextActive]}>{r}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
+          <Input
+            label="School name *"
+            placeholder="e.g. West Texas A&M University"
+            value={name}
+            onChangeText={setName}
+          />
 
-      <TouchableOpacity style={[st.saveBtn, submitting && st.disabled]} onPress={onSubmit} disabled={submitting}>
-        <Text style={st.saveBtnText}>{submitting ? 'Submitting…' : 'Submit registration'}</Text>
-      </TouchableOpacity>
-    </ScrollView>
+          <Dropdown
+            label="Type"
+            placeholder="Select type"
+            value={type}
+            onChangeValue={(v) => setType(v as SchoolType)}
+            options={TYPE_OPTIONS}
+          />
+
+          <View className="flex-row gap-x-3">
+            <View className="flex-1">
+              <Input
+                label="State"
+                placeholder="e.g. TX"
+                value={state}
+                onChangeText={setState}
+                inputProps={{ autoCapitalize: "characters", maxLength: 2 }}
+              />
+            </View>
+            <View className="flex-[2]">
+              <Input
+                label="City"
+                placeholder="e.g. Canyon"
+                value={city}
+                onChangeText={setCity}
+              />
+            </View>
+          </View>
+
+          <Input
+            label="Association"
+            placeholder="e.g. NIRA, NHSRA"
+            value={association}
+            onChangeText={setAssociation}
+          />
+
+          <Input
+            label="Mascot"
+            placeholder="e.g. Buffaloes"
+            value={mascot}
+            onChangeText={setMascot}
+          />
+
+          <Input
+            label="Team colors"
+            placeholder="e.g. Maroon & White"
+            value={colors}
+            onChangeText={setColors}
+          />
+
+          <Input
+            label="Website"
+            placeholder="https://..."
+            value={website}
+            onChangeText={setWebsite}
+            inputProps={{ autoCapitalize: "none", keyboardType: "url" }}
+          />
+
+          <Button
+            title="Create school page"
+            onPress={onSubmit}
+            loading={saving}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </ScreenWrapper>
   );
-}
+};
 
-const st = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.screenX, gap: 14 },
-  title: { fontSize: 24, fontWeight: '700', color: colors.text },
-  field: { gap: 6 },
-  label: { fontSize: 14, color: colors.text, fontWeight: '600' },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    padding: 12,
-    color: colors.text,
-    fontSize: 15,
-  },
-  schoolRow: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.cardPad,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 2,
-  },
-  schoolRowActive: { borderColor: colors.accent },
-  schoolName: { fontSize: 15, fontWeight: '600', color: colors.text },
-  schoolMeta: { fontSize: 13, color: colors.muted },
-  chips: { flexDirection: 'row', gap: 10 },
-  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingHorizontal: 18, paddingVertical: 8 },
-  chipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { color: colors.muted, fontSize: 14, textTransform: 'capitalize' },
-  chipTextActive: { color: '#fff', fontWeight: '600' },
-  saveBtn: { backgroundColor: colors.accent, borderRadius: radius.control, padding: 15, alignItems: 'center', marginTop: 4 },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  disabled: { opacity: 0.6 },
-});
+export default SchoolRegistrationScreen;

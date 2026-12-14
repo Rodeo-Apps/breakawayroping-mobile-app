@@ -1,5 +1,6 @@
-import { SchoolProfileScreen } from '@/screens/crhsr/SchoolProfileScreen';
+import React from "react";
+import { SchoolProfileScreen } from "@/screens/crhsr";
 
-export default function SchoolProfileRoute() {
+export default function CrhsrSchoolProfileRoute() {
   return <SchoolProfileScreen />;
 }
