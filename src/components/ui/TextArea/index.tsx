@@ -32,7 +32,7 @@ const TextArea: React.FC<T_TEXT_AREA> = ({
     useCSSVariable("--color-primary"),
     NATIVE_PRIMARY_COLOR,
   );
-  const hasValue = hasTextInputValue(value ?? inputProps?.value);
+  const hasValue = hasTextInputValue(value ?? (inputProps as { value?: string } | undefined)?.value);
 
   return (
     <View className="gap-y-2">
@@ -60,7 +60,6 @@ const TextArea: React.FC<T_TEXT_AREA> = ({
             textInputFontFamily(hasValue, "Poppins-Medium"),
             inputProps?.style,
           ]}
-          includeFontPadding={false}
           underlineColorAndroid="transparent"
         />
       </View>

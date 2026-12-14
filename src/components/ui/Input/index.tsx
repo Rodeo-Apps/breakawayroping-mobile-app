@@ -70,7 +70,6 @@ const Input: React.FC<T_INPUT> = ({
             Platform.OS === "android" ? { textAlignVertical: "center" } : null,
             inputProps?.style,
           ]}
-          includeFontPadding={false}
           underlineColorAndroid="transparent"
         />
         {isPassword && (

@@ -5,7 +5,7 @@ import { Typography } from "@/utils/typography";
 import { useCSSVariable } from "uniwind";
 import { T_DROPDOWN } from "./types";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Button from "../Button";
+import Button from "../SolidButton";
 
 const Dropdown: React.FC<T_DROPDOWN> = ({
   label,

@@ -247,7 +247,6 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
               { color: primaryTextColor, paddingVertical: 0 },
               textInputFontFamily(hasTextInputValue(query), "Poppins-Medium"),
             ]}
-            includeFontPadding={false}
             underlineColorAndroid="transparent"
             autoCapitalize="words"
             autoCorrect={false}

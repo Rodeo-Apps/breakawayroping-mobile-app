@@ -11,8 +11,16 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import { PremiumGate } from '@/components/PremiumGate';
+import { router } from 'expo-router';
 import { prepareVideo } from '@/lib/videoFrames';
+import { uploadVideoAndCreateAnalysis, runVideoAnalysis, NoAnalysisCreditsError } from '@/utils/videoUpload';
+import {
+  getMyAnalysisCredits,
+  describeAnalysisCredits,
+  formatCreditsResetDate,
+  type AnalysisCreditSummary,
+} from '@/services/analysisCredits';
+import { BreakawayResult, type BreakawayAnalysis } from '@/components/analysis/BreakawayResult';
 import { colors, spacing, radius, app } from '@/constants/theme';
 
 // ---- Result shapes -------------------------------------------------------
@@ -86,7 +94,13 @@ function AnalyzeInner() {
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState('');
 
-  const [individual, setIndividual] = useState<IndividualResult | null>(null);
+  const [individual, setIndividual] = useState<BreakawayAnalysis | null>(null);
+  const [resultMode, setResultMode] = useState<'quick' | 'full'>('full');
+  const [credits, setCredits] = useState<AnalysisCreditSummary | null>(null);
+  const loadCredits = () => {
+    getMyAnalysisCredits().then(setCredits);
+  };
+  useEffect(loadCredits, [user?.id]);
   const [aggregate, setAggregate] = useState<AggregateResult | null>(null);
 
   // Coach: resolve (or lazily create) a team to attach the batch to.
@@ -138,24 +152,28 @@ function AnalyzeInner() {
     setIndividual(null);
     setBusy(true);
     try {
-      setStatusText('Extracting frames & uploading…');
-      const { videoUrl, frameUrls, frameTimesMs } = await prepareVideo(user.id, asset.uri);
-
+      setStatusText('Uploading your run…');
+      const { videoUrl, analysisId } = await uploadVideoAndCreateAnalysis({ asset, userId: user.id });
       setStatusText('Analyzing run…');
-      const { data, error } = await supabase.functions.invoke('analyze-video', {
-        body: {
-          video_url: videoUrl,
-          frame_urls: frameUrls,
-          frame_times_ms: frameTimesMs,
-          user_id: user.id,
-          event_type: app.eventType,
-        },
+      const result = await runVideoAnalysis({
+        videoUrl,
+        videoId: analysisId,
+        userId: user.id,
+        videoUriForFrames: asset.uri,
+        videoDurationMs: asset.duration ?? undefined,
       });
-      if (error) throw error;
-      if ((data as any)?.error) throw new Error((data as any).error);
-      setIndividual(data as IndividualResult);
+      setResultMode(result?.analysis_mode === 'quick' ? 'quick' : 'full');
+      setIndividual((result?.analysis ?? null) as BreakawayAnalysis | null);
+      loadCredits();
     } catch (e: any) {
-      Alert.alert('Analysis failed', e?.message ?? 'Please try again');
+      if (e instanceof NoAnalysisCreditsError) {
+        Alert.alert('No analyses left', e.message, [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'See Premium', onPress: () => router.push('/premium') },
+        ]);
+      } else {
+        Alert.alert('Analysis failed', e?.message ?? 'Please try again');
+      }
     } finally {
       setBusy(false);
       setStatusText('');
@@ -240,6 +258,25 @@ function AnalyzeInner() {
         horse rate, loop delivery, catch, rope handling, string release, and timing.
       </Text>
 
+      {credits && (
+        <TouchableOpacity style={st.creditBox} onPress={() => router.push('/premium')}>
+          <Text style={st.creditText}>{describeAnalysisCredits(credits)}</Text>
+          <Text style={st.creditSub}>
+            {credits.tier === 'none'
+              ? 'Free: 1 Quick Check a month. Tap for Premium.'
+              : formatCreditsResetDate(credits)
+                ? `Resets ${formatCreditsResetDate(credits)}`
+                : 'Shared across your Rodeoapps.pro apps'}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {credits && credits.tier !== 'none' && (
+        <TouchableOpacity style={st.linkRow} onPress={() => router.push('/baseline')}>
+          <Text style={st.linkText}>Walk-around horse baseline (Premium) ›</Text>
+        </TouchableOpacity>
+      )}
+
       {isCoach && (
         <View style={st.toggle}>
           <TouchableOpacity
@@ -276,7 +313,7 @@ function AnalyzeInner() {
         )}
       </TouchableOpacity>
 
-      {mode === 'individual' && individual && <IndividualView r={individual} />}
+      {mode === 'individual' && individual && <BreakawayResult analysis={individual} mode={resultMode} />}
       {mode === 'coach' && aggregate && <AggregateView r={aggregate} />}
     </ScrollView>
   );
@@ -286,61 +323,6 @@ function Badge({ label, ok }: { label: string; ok: boolean }) {
   return (
     <View style={[st.badge, { backgroundColor: ok ? '#2e7d32' : '#c62828' }]}>
       <Text style={st.badgeText}>{label}</Text>
-    </View>
-  );
-}
-
-function IndividualView({ r }: { r: IndividualResult }) {
-  return (
-    <View style={st.result}>
-      {typeof r.overall_score === 'number' && (
-        <View style={st.scoreCard}>
-          <Text style={st.scoreValue}>{Math.round(r.overall_score)}</Text>
-          <Text style={st.scoreLabel}>Overall score</Text>
-        </View>
-      )}
-
-      <View style={st.badgeRow}>
-        {typeof r.legal_catch === 'boolean' && (
-          <Badge label={r.legal_catch ? 'Legal catch' : 'Illegal / no catch'} ok={r.legal_catch} />
-        )}
-        {typeof r.barrier_broken === 'boolean' && (
-          <Badge label={r.barrier_broken ? 'Barrier broken' : 'Barrier clean'} ok={!r.barrier_broken} />
-        )}
-        {typeof r.estimated_time_seconds === 'number' && r.estimated_time_seconds >= 0 && (
-          <View style={[st.badge, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]}>
-            <Text style={[st.badgeText, { color: colors.text }]}>~{r.estimated_time_seconds.toFixed(1)}s</Text>
-          </View>
-        )}
-      </View>
-
-      {r.summary ? <Text style={st.summary}>{r.summary}</Text> : null}
-
-      {r.criteria && (
-        <View style={st.block}>
-          <Text style={st.blockTitle}>Judging breakdown</Text>
-          {CRITERIA_ORDER.map((k) => {
-            const c = r.criteria?.[k];
-            if (!c) return null;
-            return (
-              <View key={k} style={st.critRow}>
-                <View style={st.critHeader}>
-                  <Text style={st.critLabel}>{CRITERIA_LABELS[k] ?? k}</Text>
-                  <Text style={[st.critRating, { color: ratingColor(c.rating) }]}>
-                    {typeof c.score === 'number' ? `${Math.round(c.score)} · ` : ''}
-                    {c.rating ?? ''}
-                  </Text>
-                </View>
-                {c.notes ? <Text style={st.item}>{c.notes}</Text> : null}
-              </View>
-            );
-          })}
-        </View>
-      )}
-
-      <ListBlock title="Strengths" items={r.strengths} />
-      <ListBlock title="Areas to improve" items={r.improvements} />
-      <ListBlock title="Recommended drills" items={r.drills} />
     </View>
   );
 }
@@ -406,17 +388,20 @@ function ListBlock({ title, items }: { title: string; items?: string[] }) {
   );
 }
 
+// No client-side gate: free riders get a monthly Quick Check, and the server
+// (analyze-video) decides what each account may run.
 export function AnalyzeScreen() {
-  return (
-    <PremiumGate featureName="AI video analysis">
-      <AnalyzeInner />
-    </PremiumGate>
-  );
+  return <AnalyzeInner />;
 }
 
 export default AnalyzeScreen;
 
 const st = StyleSheet.create({
+  creditBox: { alignSelf: 'stretch', backgroundColor: colors.card, borderRadius: radius.control, padding: 12, borderWidth: 1, borderColor: colors.border },
+  creditText: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  creditSub: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  linkRow: { alignSelf: 'stretch', paddingVertical: 4 },
+  linkText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.screenX, gap: 16 },
   title: { fontSize: 24, fontWeight: '700', color: colors.text },
