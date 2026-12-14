@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { app } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type EventItem = {
   id: string;
@@ -44,9 +45,7 @@ export function useGetEvents() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   return { events, loading, error, refetch: load };
 }

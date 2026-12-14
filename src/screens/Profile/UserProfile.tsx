@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Public profile, ported from BarrelConnect. Shows another user's profile with
 // follow / message actions and follower counts.
@@ -49,9 +50,7 @@ export function UserProfileScreen() {
     setLoading(false);
   }, [userId, user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const toggleFollow = async () => {
     if (!user || !userId) return;
@@ -66,19 +65,10 @@ export function UserProfileScreen() {
     }
   };
 
-  // Report / block (App Store 1.2 and Play UGC policy). Uses the shared
-  // user_reports and user_blocks tables on the Rodeoapps.pro project.
-  const report = async (reason: string) => {
-    if (!user || !userId) return;
-    const { error } = await supabase.from('user_reports').insert({
-      reporter_id: user.id,
-      reported_user_id: userId,
-      reported_content_id: userId,
-      reported_content_type: 'user',
-      reason,
-    });
-    Alert.alert(error ? 'Could not send report' : 'Thanks', error ? error.message : 'Our team will review this profile.');
-  };
+  // Report / block (App Store 1.2 and Play UGC policy). Reports go through the
+  // shared /report screen (user_reports + report_reason_options), as in BarrelConnect.
+  const report = () =>
+    router.push({ pathname: '/report', params: { kind: 'user', targetId: userId, title: 'Report profile' } });
   const block = async () => {
     if (!user || !userId) return;
     const { error } = await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: userId });
@@ -92,9 +82,7 @@ export function UserProfileScreen() {
   };
   const openSafety = () => {
     Alert.alert('Report or block', undefined, [
-      { text: 'Report spam', onPress: () => report('spam') },
-      { text: 'Report harassment', onPress: () => report('harassment') },
-      { text: 'Report inappropriate content', onPress: () => report('inappropriate_content') },
+      { text: 'Report', onPress: report },
       { text: 'Block', style: 'destructive', onPress: block },
       { text: 'Cancel', style: 'cancel' },
     ]);

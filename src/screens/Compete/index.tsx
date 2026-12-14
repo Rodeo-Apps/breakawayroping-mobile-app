@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, spacing, radius } from '@/constants/theme';
 import { scoreBreakawayRun, loadRulesProfile, formatTime } from '@/lib/scoring';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Breakaway roping is a WPRA-sanctioned event; resolve WPRA rules for the run.
 const ASSOCIATION_CODE = 'WPRA';
@@ -58,9 +59,7 @@ export function CompeteScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    loadRuns();
-  }, [loadRuns]);
+  useLoadEffect(loadRuns);
 
   const resetForm = () => {
     set_time_seconds('');

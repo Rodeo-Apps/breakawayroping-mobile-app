@@ -24,14 +24,14 @@ type T_PLACE_SUGGESTION = {
 };
 
 type T_GOOGLE_NEW_AUTOCOMPLETE_RESPONSE = {
-  suggestions?: Array<{
+  suggestions?: {
     placePrediction?: {
       placeId?: string;
       text?: {
         text?: string;
       };
     };
-  }>;
+  }[];
 };
 
 type T_GOOGLE_PLACE_DETAILS_RESPONSE = {
@@ -69,20 +69,19 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
   const [isFocused, setIsFocused] = useState(false);
   const activeRequestIdRef = useRef(0);
 
-  useEffect(() => {
+  // Follow the controlled value when the parent changes it (state adjusted
+  // during render rather than in an effect).
+  const [seenValue, setSeenValue] = useState(value);
+  if (seenValue !== value) {
+    setSeenValue(value);
     setQuery(value || "");
-  }, [value]);
+  }
 
   useEffect(() => {
-    if (!apiKey) {
-      setSuggestions([]);
-      return;
-    }
-
     const normalized = query.trim();
-    if (!isFocused || normalized.length < minCharsToSearch) {
-      setSuggestions([]);
-      setLoading(false);
+    if (!apiKey || !isFocused || normalized.length < minCharsToSearch) {
+      // Invalidate any in-flight request; results are hidden via searchActive.
+      activeRequestIdRef.current += 1;
       return;
     }
 
@@ -128,7 +127,7 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
           .filter(Boolean) as T_PLACE_SUGGESTION[];
 
         setSuggestions(parsedSuggestions);
-      } catch (error) {
+      } catch {
         if (activeRequestIdRef.current !== requestId) return;
         setSuggestions([]);
       } finally {
@@ -141,10 +140,12 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
     return () => clearTimeout(timer);
   }, [apiKey, debounceMs, isFocused, minCharsToSearch, query]);
 
-  const showSuggestions = useMemo(
-    () => isFocused && suggestions.length > 0,
-    [isFocused, suggestions.length],
+  const searchActive = !!apiKey && isFocused && query.trim().length >= minCharsToSearch;
+  const visibleSuggestions = useMemo(
+    () => (searchActive ? suggestions : []),
+    [searchActive, suggestions],
   );
+  const showSuggestions = isFocused && visibleSuggestions.length > 0;
 
   const handleChange = (text: string) => {
     setQuery(text);
@@ -252,7 +253,7 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
             autoCorrect={false}
             returnKeyType="done"
           />
-          {loading && (
+          {searchActive && loading && (
             <ActivityIndicator size="small" color={placeholderTextColor} />
           )}
         </View>
@@ -263,7 +264,7 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
               keyboardShouldPersistTaps="handled"
               style={{ maxHeight: 220 }}
             >
-              {suggestions.map((item, index) => (
+              {visibleSuggestions.map((item, index) => (
                 <Pressable
                   key={item.place_id}
                   className="px-4 py-3"
@@ -274,7 +275,7 @@ const GooglePlacesInput: React.FC<T_GOOGLE_PLACES_INPUT> = ({
                   <Typography.Body2 className="text-primaryText">
                     {item.description}
                   </Typography.Body2>
-                  {index < suggestions.length - 1 && (
+                  {index < visibleSuggestions.length - 1 && (
                     <View className="h-px bg-border mt-3" />
                   )}
                 </Pressable>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 
@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { pickImage, uploadImage } from '@/utils/imageUpload';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Edit-profile form, ported from BarrelConnect. Writes the discipline-agnostic
 // `profiles` fields (name/username/bio/location/avatar_url).
@@ -53,9 +54,7 @@ export function EditProfileScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const save = async () => {
     if (!user || saving) return;

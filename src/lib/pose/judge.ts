@@ -162,7 +162,7 @@ export interface FaultTally {
  */
 export function tallyFaults(
   taxonomy: Taxonomy,
-  runs: Array<{ riderId: string; faults: DetectedFault[] }>,
+  runs: { riderId: string; faults: DetectedFault[] }[],
   options: { minimumPrevalence?: number } = {},
 ): FaultTally[] {
   const rosterSize = new Set(runs.map((r) => r.riderId)).size;

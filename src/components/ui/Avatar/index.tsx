@@ -26,10 +26,14 @@ const Avatar: React.FC<T_AVATAR> = ({ uri, name, className }) => {
     return data?.publicUrl || null;
   }, [uri]);
 
-  useEffect(() => {
+  // Reset image state when the source changes (adjust state during render
+  // instead of in an effect, per React guidance).
+  const [shownUri, setShownUri] = useState(resolvedUri);
+  if (shownUri !== resolvedUri) {
+    setShownUri(resolvedUri);
     setHasImageError(false);
     setIsLoading(!!resolvedUri);
-  }, [resolvedUri]);
+  }
 
   useEffect(() => {
     if (!isLoading) return;

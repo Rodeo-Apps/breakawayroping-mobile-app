@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   createBaseline,
   getActiveBaseline,
@@ -9,6 +9,7 @@ import type {
   CreateBaselineInput,
   HorseRiderBaseline,
 } from "./types";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 /** Every baseline this rider has captured, newest first. */
 export const useBaselines = () => {
@@ -28,9 +29,7 @@ export const useBaselines = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  useLoadEffect(reload);
 
   return { baselines, loading, error, reload };
 };
@@ -51,9 +50,7 @@ export const useActiveBaseline = (horseId?: string | null) => {
     }
   }, [horseId]);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  useLoadEffect(reload);
 
   return { baseline, loading, reload };
 };

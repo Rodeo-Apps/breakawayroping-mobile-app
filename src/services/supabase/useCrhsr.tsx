@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type School = {
   id: string;
@@ -102,9 +103,7 @@ export function useCrhsr() {
     }
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const withdraw = async (affiliationId: string): Promise<boolean> => {
     try {

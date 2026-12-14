@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { Horse } from './useMyHorses';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type HorseRun = {
   id: string;
@@ -67,9 +68,7 @@ export function useHorse(horseId?: string) {
     }
   }, [horseId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   return { horse, runs, loading, error, refetch: load };
 }

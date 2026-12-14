@@ -231,7 +231,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
  */
 export function findMatchingRider(
   frameEmbedding: PoseEmbedding,
-  candidates: Array<{ id: string; embedding: PoseEmbedding }>,
+  candidates: { id: string; embedding: PoseEmbedding }[],
   options: { mounted?: boolean } = {},
 ): { id: string; score: number } | null {
   const threshold = options.mounted ? MATCH_THRESHOLD_MOUNTED : MATCH_THRESHOLD_GROUNDED;

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Weekly points leaderboard, ported from BarrelConnect. Calls the ported
 // get_weekly_leaderboard RPC (SECURITY DEFINER).
@@ -44,9 +45,7 @@ export function LeaderboardScreen() {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   if (loading) {
     return (

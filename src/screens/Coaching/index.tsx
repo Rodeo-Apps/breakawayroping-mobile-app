@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Coaching marketplace, ported from BarrelConnect. Lists available
 // `coaching_sessions` and books via `coaching_bookings`. Discipline-agnostic.
@@ -53,9 +54,7 @@ export function CoachingScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const book = async (session: Session) => {
     if (!user) return;

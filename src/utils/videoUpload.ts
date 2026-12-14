@@ -12,7 +12,7 @@ const vlog = (stage: string, details?: Record<string, unknown>) => {
 };
 
 const base64ToArrayBuffer = (base64: string): ArrayBuffer => {
-  // eslint-disable-next-line no-undef
+   
   const binaryString = atob(base64);
   const len = binaryString.length;
   const bytes = new Uint8Array(len);
@@ -1141,7 +1141,7 @@ async function uploadClipIfRequired(
   userId: string,
   localUri: string,
   videoDurationMs?: number | null,
-  turnWindowsMs?: ReadonlyArray<readonly [number, number]>,
+  turnWindowsMs?: readonly (readonly [number, number])[],
 ): Promise<UploadedClip | null> {
   let trimmedUri: string | null = null;
   try {

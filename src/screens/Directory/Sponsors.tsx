@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Sponsor opportunities board, ported from BarrelConnect. Reads
 // `sponsor_opportunities`. Discipline-agnostic sponsorship marketplace.
@@ -41,9 +42,7 @@ export function SponsorsScreen() {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   if (loading) {
     return (

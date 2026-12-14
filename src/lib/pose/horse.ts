@@ -72,7 +72,7 @@ export async function detectHorse(
  * confidence downstream can reflect it.
  */
 export async function trackFromSeeds(
-  frames: Array<{ imageRef: unknown; timestampMs: number }>,
+  frames: { imageRef: unknown; timestampMs: number }[],
   baseline: HorseBaseline | null,
 ): Promise<{ frames: HorseFrame[]; trackedRatio: number }> {
   if (!adapter) return { frames: [], trackedRatio: 0 };
@@ -215,7 +215,7 @@ function mostLateral(frames: HorseFrame[], keepFraction: number): HorseFrame[] {
       if (height < 1e-6) return null;
       return { frame, aspect: distance(shoulder, buttock) / height };
     })
-    .filter(Boolean) as Array<{ frame: HorseFrame; aspect: number }>;
+    .filter(Boolean) as { frame: HorseFrame; aspect: number }[];
 
   if (!scored.length) return [];
   scored.sort((a, b) => b.aspect - a.aspect);

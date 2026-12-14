@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Linking } from 'react-native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View , Linking } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 import ArenaMapView from '@/screens/Directory/components/ArenaMapView';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Arena directory, ported from BarrelConnect. Reads the `arenas` table.
 
@@ -40,9 +40,7 @@ export function ArenasScreen() {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const filtered = arenas.filter((a) => {
     const q = query.trim().toLowerCase();

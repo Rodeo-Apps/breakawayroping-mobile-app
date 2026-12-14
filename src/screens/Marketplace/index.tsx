@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 
 import { supabase } from '@/lib/supabase';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Marketplace listings, ported from BarrelConnect's TabsMarketplace. Wired to the
 // ported `marketplace_listings` (+ `listing_photos`) tables. Discipline-agnostic.
@@ -41,6 +42,7 @@ export function MarketplaceScreen() {
   const [query, setQuery] = useState('');
 
   const load = useCallback(async () => {
+    setLoading(true);
     let q = supabase
       .from('marketplace_listings')
       .select('id, title, description, category, price, location_city, location_state, status, created_at')
@@ -54,10 +56,7 @@ export function MarketplaceScreen() {
     setRefreshing(false);
   }, [category]);
 
-  useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const filtered = listings.filter(
     (l) => !query.trim() || l.title.toLowerCase().includes(query.trim().toLowerCase()),

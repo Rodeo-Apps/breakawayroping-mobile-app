@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { searchSchools } from "./schoolsService";
 import type { SchoolRecord, SchoolSearchParams, SchoolSearchResult } from "./types";
+import { useLoadEffect } from "@/hooks/useLoadEffect";
 
 export const useSchoolSearch = (initialParams: SchoolSearchParams = {}) => {
   const [params, setParams] = useState<SchoolSearchParams>(initialParams);
@@ -33,10 +34,10 @@ export const useSchoolSearch = (initialParams: SchoolSearchParams = {}) => {
     }
   }, [params]);
 
-  useEffect(() => {
-    void loadSchools(initialParams);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // First page of schools, loaded once on mount.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loadInitial = useCallback(() => loadSchools(initialParams), []);
+  useLoadEffect(loadInitial);
 
   return {
     schools,

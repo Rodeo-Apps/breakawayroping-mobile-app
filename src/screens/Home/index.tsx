@@ -105,6 +105,13 @@ function PostCard({ post, onChanged }: { post: FeedPost; onChanged: () => void }
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [draft, setDraft] = useState('');
+  const { user } = useAuth();
+  const isMine = user?.id === post.author_id;
+  const reportPost = () =>
+    router.push({
+      pathname: '/report',
+      params: { kind: 'post', targetId: post.id, reportedUserId: post.author_id, title: 'Report post' },
+    });
 
   const onLike = async () => {
     // Optimistic.
@@ -148,6 +155,11 @@ function PostCard({ post, onChanged }: { post: FeedPost; onChanged: () => void }
           <Text style={st.author}>{post.author_name}</Text>
           <Text style={st.postTime}>{timeAgo(post.created_at)}</Text>
         </View>
+        {!isMine ? (
+          <TouchableOpacity onPress={() => reportPost()} accessibilityLabel="Report post" hitSlop={12}>
+            <Text style={st.reportLink}>Report</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       {post.content ? <Text style={st.postBody}>{post.content}</Text> : null}
 
@@ -167,7 +179,23 @@ function PostCard({ post, onChanged }: { post: FeedPost; onChanged: () => void }
           ) : (
             comments.map((c) => (
               <View key={c.id} style={st.comment}>
-                <Text style={st.commentAuthor}>{c.author_name}</Text>
+                <View style={st.commentHead}>
+                  <Text style={st.commentAuthor}>{c.author_name}</Text>
+                  {c.author_id !== user?.id ? (
+                    <TouchableOpacity
+                      accessibilityLabel="Report comment"
+                      hitSlop={10}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/report',
+                          params: { kind: 'comment', targetId: c.id, reportedUserId: c.author_id, title: 'Report comment' },
+                        })
+                      }
+                    >
+                      <Text style={st.reportLink}>Report</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
                 <Text style={st.commentBody}>{c.content}</Text>
               </View>
             ))
@@ -191,6 +219,8 @@ function PostCard({ post, onChanged }: { post: FeedPost; onChanged: () => void }
 }
 
 const st = StyleSheet.create({
+  commentHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reportLink: { color: colors.muted, fontSize: 12, textDecorationLine: 'underline' },
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.screenX, gap: 14 },
   title: { fontSize: 24, fontWeight: '700', color: colors.text },

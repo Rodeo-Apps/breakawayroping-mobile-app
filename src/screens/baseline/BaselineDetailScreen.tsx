@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,6 +13,7 @@ import {
   isBaselineStale,
 } from "@/services/supabase/baseline";
 import type { HorseRiderBaseline } from "@/services/supabase/baseline";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 /**
  * What the baseline actually measured, and — just as importantly — how much of
@@ -62,9 +63,7 @@ const BaselineDetailScreen = () => {
     }
   }, [baselineId]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useLoadEffect(load);
 
   const rerun = async () => {
     if (!baselineId) return;

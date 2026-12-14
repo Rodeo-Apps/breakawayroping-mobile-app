@@ -52,7 +52,7 @@ export type TrimmedClip = {
 export async function trimClipForUpload(
   localUri: string,
   durationMs: number | null | undefined,
-  turnWindowsMs?: ReadonlyArray<readonly [number, number]> | null,
+  turnWindowsMs?: readonly (readonly [number, number])[] | null,
   log?: (stage: string, details?: Record<string, unknown>) => void,
 ): Promise<TrimmedClip | null> {
   if (!isOnDeviceTrimEnabled()) return null;

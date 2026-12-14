@@ -28,7 +28,7 @@ export async function extractFrames(videoUri: string): Promise<ExtractedFrame[]>
         quality: 0.7,
       });
       frames.push({ uri, timeMs });
-    } catch (_e) {
+    } catch {
       // Past the end of the clip (or a decode hiccup). If we already have a few
       // frames, stop — otherwise keep trying later offsets.
       if (frames.length > 0) break;

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { getMyStaffRoles } from "./coachService";
 import type { MyStaffRole } from "./types";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 /**
  * Loads the current user's school staff roles and derives whether they are a
@@ -25,9 +26,7 @@ export const useCoachStatus = (schoolId?: string) => {
     }
   }, []);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  useLoadEffect(reload);
 
   const isVerifiedCoach = useMemo(
     () => roles.some((r) => r.is_verified),

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { Stat } from '@/components/ui/Stat';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Horse health hub, ported from BarrelConnect. Combines the health dashboard,
 // vet records, care schedule and nutrition log over the ported tables
@@ -75,9 +76,7 @@ export function HealthScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const openVet = vet.filter((r) => r.status === 'open').length;
   const upcomingCare = care.filter((c) => c.status === 'scheduled').length;

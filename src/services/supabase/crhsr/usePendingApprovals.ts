@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   getPendingSchoolAffiliations,
   getSchoolTeams,
@@ -6,6 +6,7 @@ import {
 } from "./affiliationService";
 import { getMyStaffRoles } from "./coachService";
 import type { PendingSchoolAffiliation, TeamJoinRequest } from "./types";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type PendingApprovals = {
   /** Pending school affiliation requests across all verified schools. */
@@ -76,9 +77,7 @@ export const usePendingApprovals = (schoolId?: string) => {
     }
   }, [schoolId]);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  useLoadEffect(reload);
 
   const totalPending = useMemo(
     () => schoolAffiliations.length + teamJoinRequests.length,

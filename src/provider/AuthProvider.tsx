@@ -39,6 +39,7 @@ import {
   isNfrCampaignUrl,
   NFR_PENDING_STORAGE_KEY,
 } from "@/constants/nfrCampaign";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 type AuthContextValue = {
   session: Session | null;
@@ -307,13 +308,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [fetchProfile, processNfrCampaignUrl, processPasswordRecoveryUrl]);
 
-  useEffect(() => {
+  const handleIncomingUrl = useCallback(async () => {
     if (!incomingUrl) return;
     void processPasswordRecoveryUrl(incomingUrl);
     if (!isPasswordRecoveryUrl(incomingUrl)) {
       processNfrCampaignUrl(incomingUrl);
     }
   }, [incomingUrl, processNfrCampaignUrl, processPasswordRecoveryUrl]);
+  useLoadEffect(handleIncomingUrl);
 
   useEffect(() => {
     if (passwordRecoveryLinkStatus !== "processing" || session) return;
@@ -363,10 +365,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [fetchProfile, user?.id]);
 
+  const userId = user?.id;
   const refreshProfile = useCallback(async () => {
-    if (!user?.id) return;
-    await fetchProfile(user.id);
-  }, [fetchProfile, user?.id]);
+    if (!userId) return;
+    await fetchProfile(userId);
+  }, [fetchProfile, userId]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({

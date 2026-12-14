@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import type { Affiliation, School } from '@/services/supabase/useCrhsr';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 /**
  * Full affiliation roster for a school — used by coaches to verify pending
@@ -56,9 +57,7 @@ export function useSchoolRoster(schoolId?: string) {
     }
   }, [schoolId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   return { school, roster, loading, error, refetch: load };
 }

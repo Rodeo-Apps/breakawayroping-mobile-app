@@ -55,6 +55,19 @@ const SchoolRow = ({ school }: { school: SchoolRecord }) => {
   );
 };
 
+type FilterTabProps = { active: boolean; label: string; onPress: () => void };
+
+const FilterTab = ({ active, label, onPress }: FilterTabProps) => (
+  <Pressable
+    onPress={onPress}
+    className={`px-4 py-2 rounded-full ${active ? "bg-primary" : "bg-card"}`}
+  >
+    <Typography.Body2 className={active ? "text-onPrimary" : "text-secondaryText"}>
+      {label}
+    </Typography.Body2>
+  </Pressable>
+);
+
 const ClaimSchoolScreen = () => {
   const primary = useCSSVariable("--color-primary") as string;
   const { schools, loading, error, reloadSchools } = useSchoolSearch();
@@ -73,25 +86,6 @@ const ClaimSchoolScreen = () => {
     setRefreshing(true);
     await reloadSchools();
     setRefreshing(false);
-  };
-
-  const FilterTab = ({ k, label }: { k: FilterKey; label: string }) => {
-    const active = filter === k;
-    return (
-      <Pressable
-        onPress={() => {
-          setFilter(k);
-          applySearch(k, queryText);
-        }}
-        className={`px-4 py-2 rounded-full ${active ? "bg-primary" : "bg-card"}`}
-      >
-        <Typography.Body2
-          className={active ? "text-onPrimary" : "text-secondaryText"}
-        >
-          {label}
-        </Typography.Body2>
-      </Pressable>
-    );
   };
 
   return (
@@ -122,9 +116,30 @@ const ClaimSchoolScreen = () => {
 
       {/* Filters */}
       <View className="flex-row gap-x-2 px-5 pb-3">
-        <FilterTab k="all" label="All" />
-        <FilterTab k="college" label="College" />
-        <FilterTab k="high_school" label="High school" />
+        <FilterTab
+          active={filter === "all"}
+          label="All"
+          onPress={() => {
+            setFilter("all");
+            applySearch("all", queryText);
+          }}
+        />
+        <FilterTab
+          active={filter === "college"}
+          label="College"
+          onPress={() => {
+            setFilter("college");
+            applySearch("college", queryText);
+          }}
+        />
+        <FilterTab
+          active={filter === "high_school"}
+          label="High school"
+          onPress={() => {
+            setFilter("high_school");
+            applySearch("high_school", queryText);
+          }}
+        />
       </View>
 
       {/* Create CTA */}

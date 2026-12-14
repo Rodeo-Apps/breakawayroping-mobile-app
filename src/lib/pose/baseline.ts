@@ -34,10 +34,9 @@ import {
   midpoint,
   standardDeviation,
   torsoLength,
-} from './landmarks.ts';
+ HORSE } from './landmarks.ts';
 import { computeEmbedding, mergeEmbeddings } from './embedding.ts';
 import { extractLandmarkSeeds, measureHorseConformation } from './horse.ts';
-import { HORSE } from './landmarks.ts';
 
 export interface BuildBaselineInput {
   userId: string;

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type TeamMember = {
   id: string;
@@ -73,9 +74,7 @@ export function useTeamDetail(teamId?: string) {
     }
   }, [teamId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   return { team, members, analyses, loading, error, refetch: load };
 }

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Stack, useSegments, useRouter } from 'expo-router';
+import { useFonts } from 'expo-font';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -24,7 +25,7 @@ function AuthGuard() {
     const inAuth = segments[0] === 'auth';
     if (!session && !inAuth) router.replace('/auth/login');
     if (session && inAuth) router.replace('/(tabs)');
-  }, [session, loading, segments]);
+  }, [session, loading, segments, router]);
   return null;
 }
 
@@ -50,6 +51,23 @@ function NotificationsBridge() {
 }
 
 export default function RootLayout() {
+  // Same fonts BarrelConnect loads (Oxygen body, Poppins sub-headings, Ubuntu headings).
+  const [fontsLoaded, fontError] = useFonts({
+    'Oxygen-Light': require('../assets/fonts/Oxygen-Light.ttf'),
+    'Oxygen-Regular': require('../assets/fonts/Oxygen-Regular.ttf'),
+    'Oxygen-Bold': require('../assets/fonts/Oxygen-Bold.ttf'),
+    'Poppins-Black': require('../assets/fonts/Poppins-Black.ttf'),
+    'Poppins-Bold': require('../assets/fonts/Poppins-Bold.ttf'),
+    'Poppins-Light': require('../assets/fonts/Poppins-Light.ttf'),
+    'Poppins-Medium': require('../assets/fonts/Poppins-Medium.ttf'),
+    'Poppins-Regular': require('../assets/fonts/Poppins-Regular.ttf'),
+    'Poppins-SemiBold': require('../assets/fonts/Poppins-SemiBold.ttf'),
+    'Ubuntu-Bold': require('../assets/fonts/Ubuntu-Bold.ttf'),
+    'Ubuntu-Medium': require('../assets/fonts/Ubuntu-Medium.ttf'),
+    'Ubuntu-Regular': require('../assets/fonts/Ubuntu-Regular.ttf'),
+  });
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -71,6 +89,7 @@ export default function RootLayout() {
               <Stack.Screen name="auth" options={{ headerShown: false }} />
               <Stack.Screen name="analyze" options={{ title: 'Video Analysis', presentation: 'modal' }} />
               <Stack.Screen name="premium" options={{ title: 'Go Premium', presentation: 'modal' }} />
+              <Stack.Screen name="report" options={{ title: 'Report', presentation: 'modal' }} />
               <Stack.Screen name="team-analysis" options={{ headerShown: false }} />
               <Stack.Screen name="crhsr" options={{ headerShown: false }} />
               <Stack.Screen name="event/[eventId]" options={{ title: 'Event' }} />

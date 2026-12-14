@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/provider/AuthProvider";
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type T_RODEO_EVENT_SUMMARY = {
   id: string;
@@ -53,8 +54,9 @@ export const useMyEventEntries = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const profileId = profile?.id;
   const refresh = useCallback(async () => {
-    if (!profile?.id) {
+    if (!profileId) {
       setEntries([]);
       setError(null);
       setLoading(false);
@@ -69,7 +71,7 @@ export const useMyEventEntries = () => {
         .select(
           "id, event_id, horse_name, division, total_amount_cents, registration_status, created_at",
         )
-        .eq("user_id", profile.id)
+        .eq("user_id", profileId)
         .order("created_at", { ascending: false });
 
       if (qErr) throw qErr;
@@ -100,11 +102,9 @@ export const useMyEventEntries = () => {
     } finally {
       setLoading(false);
     }
-  }, [profile?.id]);
+  }, [profileId]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useLoadEffect(refresh);
 
   return { entries, loading, error, refresh };
 };

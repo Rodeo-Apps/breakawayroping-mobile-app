@@ -23,7 +23,7 @@ const BASELINE_COLUMNS =
   "recommended_recapture_at, is_active, created_at, updated_at";
 
 const base64ToArrayBuffer = (base64: string): ArrayBuffer => {
-  // eslint-disable-next-line no-undef
+   
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

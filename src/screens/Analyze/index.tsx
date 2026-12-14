@@ -24,18 +24,6 @@ import { BreakawayResult, type BreakawayAnalysis } from '@/components/analysis/B
 import { colors, spacing, radius, app } from '@/constants/theme';
 
 // ---- Result shapes -------------------------------------------------------
-type Criterion = { rating?: string; score?: number; notes?: string };
-type IndividualResult = {
-  overall_score?: number;
-  summary?: string;
-  legal_catch?: boolean;
-  barrier_broken?: boolean;
-  estimated_time_seconds?: number;
-  criteria?: Record<string, Criterion>;
-  strengths?: string[];
-  improvements?: string[];
-  drills?: string[];
-};
 type CommonFault = { fault: string; count: number; athletes?: string[]; coaching_note?: string };
 type AggregateResult = {
   team_summary?: string;
@@ -51,40 +39,6 @@ type AggregateResult = {
     summary?: string | null;
   }[];
 };
-
-const CRITERIA_LABELS: Record<string, string> = {
-  barrier_work: 'Barrier work',
-  horse_positioning: 'Horse positioning & rate',
-  loop_delivery: 'Loop delivery',
-  catch_zone: 'Catch zone (neck only)',
-  rope_management: 'Rope & slack management',
-  string_release: 'String release off horn',
-  timing: 'Timing / rhythm',
-};
-
-const CRITERIA_ORDER = [
-  'barrier_work',
-  'horse_positioning',
-  'loop_delivery',
-  'catch_zone',
-  'rope_management',
-  'string_release',
-  'timing',
-];
-
-function ratingColor(rating?: string): string {
-  switch (rating) {
-    case 'excellent':
-    case 'good':
-      return '#2e7d32';
-    case 'fair':
-      return '#ed6c02';
-    case 'poor':
-      return '#c62828';
-    default:
-      return colors.muted;
-  }
-}
 
 function AnalyzeInner() {
   const { user, profile } = useAuth();
@@ -316,14 +270,6 @@ function AnalyzeInner() {
       {mode === 'individual' && individual && <BreakawayResult analysis={individual} mode={resultMode} />}
       {mode === 'coach' && aggregate && <AggregateView r={aggregate} />}
     </ScrollView>
-  );
-}
-
-function Badge({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <View style={[st.badge, { backgroundColor: ok ? '#2e7d32' : '#c62828' }]}>
-      <Text style={st.badgeText}>{label}</Text>
-    </View>
   );
 }
 

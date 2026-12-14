@@ -76,7 +76,7 @@ export function CreateListingScreen() {
           .insert({ listing_id: listingId, photo_url: url, sort_order: sortOrder });
         sortOrder += 1;
       }
-    } catch (e: any) {
+    } catch {
       Alert.alert('Listing posted', 'The listing was created, but some photos failed to upload.');
     }
 

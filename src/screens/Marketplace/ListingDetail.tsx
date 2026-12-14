@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useMarketplacePayment } from '@/services/stripe/useMarketplacePayment';
 import { computeMarketplaceFees, formatCents, isStripeConfigured } from '@/services/stripe/marketplaceFees';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Marketplace listing detail, ported from BarrelConnect. Shows full listing,
 // seller, photos and lets a buyer save the listing or message the seller.
@@ -75,9 +76,7 @@ export function ListingDetailScreen() {
     setLoading(false);
   }, [id, user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const handleBuy = async () => {
     if (!listing || buying) return;

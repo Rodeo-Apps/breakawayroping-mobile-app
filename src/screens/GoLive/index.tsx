@@ -11,6 +11,7 @@ import {
   RtcSurfaceView,
 } from '@/utils/agoraHelper';
 import { colors, radius, spacing, app } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Go Live, ported from BarrelConnect. Lists active `live_sessions` and lets the
 // user start / end their own broadcast. Streaming transport is device-side; this
@@ -82,9 +83,7 @@ export function GoLiveScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const startLive = async () => {
     if (!user || busy) return;

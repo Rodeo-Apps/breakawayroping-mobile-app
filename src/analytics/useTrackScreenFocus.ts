@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useFocusEffect } from "expo-router";
 import type { AnalyticsParams } from "./analytics";
 import { logAnalyticsScreenView } from "./analytics";
@@ -12,7 +12,9 @@ export function useTrackScreenFocus(
   params?: AnalyticsParams,
 ): void {
   const paramsRef = useRef(params);
-  paramsRef.current = params;
+  useEffect(() => {
+    paramsRef.current = params;
+  });
 
   useFocusEffect(
     useCallback(() => {

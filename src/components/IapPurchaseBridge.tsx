@@ -18,7 +18,9 @@ const IapPurchaseBridge: React.FC = () => {
   const { user, refreshProfile } = useAuth();
   const userId = user?.id;
   const refreshProfileRef = useRef(refreshProfile);
-  refreshProfileRef.current = refreshProfile;
+  useEffect(() => {
+    refreshProfileRef.current = refreshProfile;
+  });
 
   useEffect(() => {
     if (!userId || !hasIapSkuConfiguration()) {

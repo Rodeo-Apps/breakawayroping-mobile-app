@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { Stat } from '@/components/ui/Stat';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing } from '@/constants/theme';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 // Daily challenges, streaks & badges, ported from BarrelConnect. Reads
 // daily_challenges / user_challenge_completions / user_streaks / user_badges.
@@ -49,9 +50,7 @@ export function ChallengesScreen() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   const complete = async (challenge: Challenge) => {
     if (!user || completedIds.has(challenge.id)) return;

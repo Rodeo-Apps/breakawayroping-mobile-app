@@ -326,7 +326,6 @@ export class BenchmarkCaptureSession {
     jitter: number,
   ): CaptureGuidance {
     const coverage = this.coverageDegrees;
-    const canFinish = coverage >= MINIMUM_COVERAGE_DEGREES && !cropped;
 
     if (cropped) {
       return this.guidance(

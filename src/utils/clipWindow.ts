@@ -30,7 +30,7 @@ export function isTrimFlagOn(raw: string | undefined | null): boolean {
  */
 export function computeClipWindow(
   durationMs: number | null | undefined,
-  turnWindowsMs?: ReadonlyArray<readonly [number, number]> | null,
+  turnWindowsMs?: readonly (readonly [number, number])[] | null,
   maxMs: number = MAX_CLIP_MS,
 ): ClipWindow {
   const cap = Number.isFinite(maxMs) && maxMs > 0 ? Math.round(maxMs) : MAX_CLIP_MS;

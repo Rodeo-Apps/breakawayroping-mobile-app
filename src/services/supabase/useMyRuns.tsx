@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLoadEffect } from '@/hooks/useLoadEffect';
 
 export type RunRow = Record<string, any> & {
   id: string;
@@ -41,9 +42,7 @@ export function useMyRuns() {
     }
   }, [user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoadEffect(load);
 
   // Personal best across the primary metric.
   const personalBest = (() => {
