@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { app } from '@/constants/theme';
 
 /**
  * Server-side AI analysis credit balance (suite pool, migration 2001,
@@ -67,7 +68,7 @@ export function parseAnalysisCreditSummary(raw: unknown): AnalysisCreditSummary 
  */
 export async function getMyAnalysisCredits(): Promise<AnalysisCreditSummary | null> {
   try {
-    const { data, error } = await supabase.rpc('get_my_suite_credits', { p_app_key: 'breakaway_roping' });
+    const { data, error } = await supabase.rpc('get_my_suite_credits', { p_app_key: app.disciplineKey });
     if (error) {
       if (__DEV__) console.warn('get_my_analysis_credits unavailable:', error.message);
       return null;

@@ -145,7 +145,7 @@ export async function generateTeamReport(
   if (!session) throw new Error("Not authenticated");
 
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const response = await fetch(`${supabaseUrl}/functions/v1/generate-team-report`, {
+  const response = await fetch(`${supabaseUrl}/functions/v1/breakaway-generate-team-report`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${session.access_token}`,

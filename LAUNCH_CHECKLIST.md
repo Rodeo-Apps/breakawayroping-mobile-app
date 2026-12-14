@@ -45,23 +45,31 @@ Deleted on purpose: about 70 BarrelConnect screens copied in September that eith
 
 | Function | Status |
 |---|---|
-| analyze-video | Breakaway gate, 7 phases, 21 fault codes, run_outcome; user from JWT; reserve/commit/refund suite credits |
-| analyze-baseline | Premium-only walk-around (horse height in hands as the scale) |
-| iap-verify-client-purchase, iap-apple-webhook, google-play-rtdn | Server-verified purchases; suite pack grants |
-| analyze-team-video, generate-team-report | Ported from BarrelConnect: breakaway gate, fault codes and phases (`team_videos` + `run_analysis_results` + `team_analysis_reports`). Spend the **coach team pool** (Coach Team 40 / Coach Program 120 a month), never the personal 3-a-month pool. Each team spend is stamped with app_key `breakaway_roping` (migration 2002) |
+| breakaway-analyze-video | Breakaway gate, 7 phases, 21 fault codes, run_outcome; user from JWT; reserve/commit/refund suite credits |
+| breakaway-analyze-baseline | Premium-only walk-around (horse height in hands as the scale) |
+| iap-verify-client-purchase, iap-apple-webhook, google-play-rtdn | SHARED with BarrelConnect (same slugs). Superset of the live code: suite pack grants, and APPLE_BUNDLE_ID / GOOGLE_PLAY_PACKAGE_NAME accept comma-separated lists (one per app). Deploy only AFTER 2001 is applied and both env lists include both apps. |
+| breakaway-analyze-team-video, breakaway-generate-team-report | Ported from BarrelConnect: breakaway gate, fault codes and phases (`team_videos` + `run_analysis_results` + `team_analysis_reports`). Spend the **coach team pool** (Coach Team 40 / Coach Program 120 a month), never the personal 3-a-month pool. Each team spend is stamped with app_key `breakaway_roping` (migration 2002) |
 | agora-token, send-push-notification, delete-user-account, daily-horse-view-digest, generate-daily-challenge, marketplace-checkout, create-*/confirm-* payments, send-coach-verification | Deploy to the shared project and smoke test |
 
 ## 5. Migrations (files only, nothing applied)
 
 - Apply, in this order, to `xvqdxghqmgvsygaulzub` (staging first): `2001_suite_ai_credits_and_breakaway.sql`, `005_rule_sets_and_scoring_seed.sql`, `2002_suite_team_pools_events_discipline.sql`. 005 now creates `breakaway_runs` itself if it is missing, so no other Breakaway migration is needed. 2001 adds video_analyses.discipline, the breakaway faults, the suite pool (3 a month shared, 1 free Quick Check per app, UTC month), and Premium-only packs that freeze when Premium lapses.
-- 2002 adds `rodeo_events.discipline` (NULL = open to every discipline), app_key tracking for team-pool spends (`tag_team_ledger_app_key`) and a `suite_team_pool_usage` view. Team pools stay BarrelConnect's: they are keyed by team, so one team's 40 / 120 a month is shared by every app.
+- 2002 adds `rodeo_events.discipline` (NULL = untagged; Breakaway shows only events tagged breakaway_roping, so the existing barrel/WPRA rows stay out), app_key tracking for team-pool spends (`tag_team_ledger_app_key`) and a `suite_team_pool_usage` view. Team pools stay BarrelConnect's: they are keyed by team, so one team's 40 / 120 a month is shared by every app.
 - Do NOT apply Breakaway's own 001-004, 006-007 or 1NNN files to the shared project. They duplicate BarrelConnect's schema, and 007 has a different video_analyses shape.
+
+### Edge function slugs (important)
+The four discipline functions are named **breakaway-analyze-video, breakaway-analyze-baseline, breakaway-analyze-team-video, breakaway-generate-team-report** on purpose. The shared project already runs BarrelConnect's functions under the plain names (analyze-video v62, analyze-team-video v25, ...). Deploying Breakaway's versions under those names would replace BarrelConnect's barrel analysis. Do not deploy the other copied functions (agora-token, payments, push, delete-user-account, ...) from this repo; they already run live from BarrelConnect and are identical in purpose.
+
+### Applying the suite migrations (verified read-only against the live project, 2026-12-14)
+- Order: 2001, then 005, then 2002. Each is one transaction and idempotent. Optional: 2003 (security fix, see its header).
+- Credit enforcement is already ON live. After 2001, Breakaway and BarrelConnect share one ledger but not one set of rules: BarrelConnect's spend_analysis_credit / _analysis_credit_summary count every included spend row (including Breakaway's reserved rows, with no stale-reservation expiry, no app_key) and anchor Premium periods to the billing day, while the suite functions use a UTC calendar month. Until BarrelConnect moves to reserve/commit, a user's allowance can read differently in the two apps. Move BarrelConnect to the suite functions in the same release window.
+- Only ra_suite_credits_* are created by 2001; the live products are bc_credits_*. Store products (ra_suite_premium_monthly / yearly and the three packs) must exist in App Store Connect and Play before purchases work. Premium itself is SKU-agnostic: any active iap_subscriptions row sets profiles.is_premium.
 
 ## 6. Schema audit against BarrelConnect's migrations
 
 Checked every table the app reads or writes against the shared schema (BarrelConnect migrations 001-126). Fixed:
 - profiles: `name` (not full_name), selected with an alias; premium comes from `resolve_suite_entitlement` (fallback `is_premium` / `has_lifetime_access` / `premium_expires_at`); coach and school from verified `school_staff`. Sign-up sends both `name` and `full_name`.
-- horses: `primary_photo` (not photo_url). events: now the shared `rodeo_events` (published, upcoming or live, discipline null or breakaway). coaching_bookings: no coach_id. posts, post_comments, messages, marketplace_listings, listing_photos, user_blocks, user_reports: already matched.
+- horses: `primary_photo` (not photo_url). events: now the shared `rodeo_events` (published, upcoming or live, tagged breakaway_roping). coaching_bookings: no coach_id. posts, post_comments, messages, marketplace_listings, listing_photos, user_blocks, user_reports: already matched.
 - One auth provider now. The copied BarrelConnect screens had their own second provider, which would have crashed at runtime.
 - Also fixed a bug in the shared `signAll` helper (the frame-signing arguments were out of order, so frames would not have signed). BarrelConnect's copy has the same bug and was not touched, since it is read-only here.
 - Still Breakaway-only tables: `breakaway_runs`, `rule_sets`, `rule_set_entries` (all created by 005).

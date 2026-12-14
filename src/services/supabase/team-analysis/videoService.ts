@@ -247,7 +247,7 @@ async function invokeTeamVideoAnalysis(params: {
   videoDurationMs?: number | null;
 }) {
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const response = await fetch(`${supabaseUrl}/functions/v1/analyze-team-video`, {
+  const response = await fetch(`${supabaseUrl}/functions/v1/breakaway-analyze-team-video`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${params.accessToken}`,

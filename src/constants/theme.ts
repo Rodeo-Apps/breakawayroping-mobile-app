@@ -24,6 +24,8 @@ export const app = {
   short: "Breakaway",
   domain: "breakawayroping.pro",
   eventType: "breakawayroping",
+  /** Key used in shared Supabase rows (video_analyses.discipline, rodeo_events.discipline, credit app_key). */
+  disciplineKey: "breakaway_roping",
   eventLabel: "breakaway roping",
   tagline: "The fastest catch in rodeo, broken down rope by rope.",
   associations: ["WPRA", "NIRA", "NHSRA"] as readonly string[],

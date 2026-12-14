@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import {
   fetchProducts,
@@ -257,6 +258,8 @@ export const verifyPurchaseWithBackend = async (params: {
       productId: params.productId,
       environment: params.environment ?? null,
       platform: params.platform ?? (Platform.OS === 'android' ? 'android' : 'ios'),
+      // Shared verifier serves every Rodeoapps.pro app; tell it which Android app this is.
+      packageName: Platform.OS === 'android' ? Constants.expoConfig?.android?.package ?? null : null,
     }),
   });
 

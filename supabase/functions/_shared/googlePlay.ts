@@ -44,11 +44,31 @@ export function parseServiceAccount(raw: string | null | undefined): ServiceAcco
   }
 }
 
-/** Null when either env value is missing or the JSON key is unusable. */
-export function googlePlayConfigFromEnv(get: (k: string) => string | undefined): GooglePlayConfig | null {
+/**
+ * Package names this project verifies purchases for. GOOGLE_PLAY_PACKAGE_NAME may be a
+ * comma-separated list (one per Rodeoapps.pro app); the first entry is the default.
+ */
+export function allowedPackageNames(get: (k: string) => string | undefined): string[] {
+  return (get("GOOGLE_PLAY_PACKAGE_NAME") ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Null when either env value is missing or the JSON key is unusable. When the caller names
+ * a package that is in the allowed list, that package is used; an unlisted name falls back
+ * to the default (callers that must reject unknown packages check allowedPackageNames).
+ */
+export function googlePlayConfigFromEnv(
+  get: (k: string) => string | undefined,
+  requestedPackage?: string | null,
+): GooglePlayConfig | null {
   const serviceAccount = parseServiceAccount(get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"));
-  const packageName = (get("GOOGLE_PLAY_PACKAGE_NAME") ?? "").trim();
-  if (!serviceAccount || !packageName) return null;
+  const allowed = allowedPackageNames(get);
+  if (!serviceAccount || allowed.length === 0) return null;
+  const wanted = (requestedPackage ?? "").trim();
+  const packageName = wanted && allowed.includes(wanted) ? wanted : allowed[0];
   return { serviceAccount, packageName };
 }
 

@@ -1,3 +1,4 @@
+import { CREDIT_PACK_PRODUCTS } from "../_shared/entitlement.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // @ts-ignore - Deno edge runtime import
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -470,6 +471,19 @@ Deno.serve(async (req: Request) => {
     const effectiveRenewal = renewal ?? authoritativeSubscription?.renewalPayload ?? null;
     if (!txPayload || !txPayload.productId) {
       throw new Error("Unable to resolve transaction details");
+    }
+
+    // Consumable analysis-credit packs are granted by iap-verify-client-purchase
+    // and must never create a subscription row. Log the event and stop.
+    if (Object.prototype.hasOwnProperty.call(CREDIT_PACK_PRODUCTS, txPayload.productId)) {
+      await supabase
+        .from("iap_events")
+        .update({ processed_at: new Date().toISOString(), processing_error: "credit_pack_ignored" })
+        .eq("notification_uuid", notificationUUID);
+      return new Response(JSON.stringify({ success: true, ignored: "credit_pack" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const resolvedOriginalTx = txPayload.originalTransactionId ?? txPayload.transactionId ?? originalTransactionId;

@@ -46,7 +46,9 @@ revoke all on public.suite_team_pool_usage from public, anon, authenticated;
 grant select on public.suite_team_pool_usage to service_role;
 
 -- 2. Shared events: optional discipline tag ------------------------------------
--- NULL = open to every discipline. Breakaway filters discipline IS NULL OR 'breakaway_roping'.
+-- NULL = untagged. Every existing row (BarrelConnect jackpots, WPRA listings) is untagged and
+-- is NOT shown by Breakaway, which lists only discipline = 'breakaway_roping'. Producers or an
+-- admin tag events; nothing is backfilled here on purpose.
 alter table public.rodeo_events add column if not exists discipline text;
 create index if not exists rodeo_events_discipline_idx on public.rodeo_events (discipline);
 

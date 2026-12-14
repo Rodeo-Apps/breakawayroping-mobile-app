@@ -103,8 +103,10 @@ CREATE INDEX IF NOT EXISTS idx_credit_ledger_user_app_created
 
 -- Suite settings row: premium shared allowance 3/month. Enforcement ON at launch.
 UPDATE public.analysis_credit_settings SET premium_monthly_allowance = 3, updated_at = now() WHERE id;
--- NOTE: flip enforcement_enabled to true as part of the launch runbook (LAUNCH_CHECKLIST.md),
--- in the same release that moves BarrelConnect onto reserve/commit.
+-- NOTE: on the shared project enforcement_enabled is ALREADY true (BarrelConnect migration 123,
+-- verified live 2026-12-14); this file does not touch it. BarrelConnect still spends through
+-- spend_analysis_credit, which counts these reserve rows (pool 'included') but ignores
+-- status/app_key. See LAUNCH_CHECKLIST.md "Applying the suite migrations".
 
 -- 5. Suite product ids ---------------------------------------------------------
 INSERT INTO public.analysis_credit_products (product_id, credits, price_usd) VALUES

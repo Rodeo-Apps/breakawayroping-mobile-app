@@ -1043,7 +1043,7 @@ export async function analyzeVideo(
   });
 
   const response = await fetch(
-    `${supabaseUrl}/functions/v1/analyze-video`,
+    `${supabaseUrl}/functions/v1/breakaway-analyze-video`,
     {
       method: 'POST',
       headers: {
@@ -1145,7 +1145,7 @@ async function uploadClipIfRequired(
 ): Promise<UploadedClip | null> {
   let trimmedUri: string | null = null;
   try {
-    const res = await fetch(`${supabaseUrl}/functions/v1/analyze-video`, {
+    const res = await fetch(`${supabaseUrl}/functions/v1/breakaway-analyze-video`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'config' }),

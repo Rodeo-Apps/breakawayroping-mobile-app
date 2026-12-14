@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CREDIT_PACK_PRODUCTS } from "../_shared/entitlement.ts";
 import {
+  allowedPackageNames,
   googlePlayConfigFromEnv,
   verifyPlayProduct,
   verifyPlaySubscription,
@@ -249,6 +250,8 @@ interface VerifyPurchaseBody {
   environment?: string | null;
   /** "android" routes to Google Play verification. Missing/other = Apple (today's behavior). */
   platform?: string | null;
+  /** Android application id of the calling app (must be in GOOGLE_PLAY_PACKAGE_NAME). */
+  packageName?: string | null;
 }
 
 const jsonResponse = (status: number, body: JsonObject): Response =>
@@ -317,7 +320,12 @@ const getAllowedPlaySkus = (): string[] =>
  * server grants nothing and answers 501 google_play_not_configured.
  */
 const handleAndroid = async (supabase: any, userId: string, body: VerifyPurchaseBody): Promise<Response> => {
-  const cfg = googlePlayConfigFromEnv((k) => Deno.env.get(k));
+  const requestedPackage = body.packageName?.trim() || null;
+  const allowedPackages = allowedPackageNames((k) => Deno.env.get(k));
+  if (requestedPackage && allowedPackages.length > 0 && !allowedPackages.includes(requestedPackage)) {
+    throw new Error("Unknown app package");
+  }
+  const cfg = googlePlayConfigFromEnv((k) => Deno.env.get(k), requestedPackage);
   if (!cfg) {
     return jsonResponse(501, {
       success: false,
@@ -521,8 +529,12 @@ Deno.serve(async (req: Request) => {
     const apple = await fetchAppleTransaction(transactionId, body.environment ?? null);
     const tx = apple.payload;
 
-    const expectedBundleId = Deno.env.get("APPLE_BUNDLE_ID");
-    if (expectedBundleId && tx.bundleId && tx.bundleId !== expectedBundleId) {
+    // APPLE_BUNDLE_ID may be a comma-separated list (one bundle id per Rodeoapps.pro app).
+    const allowedBundleIds = String(Deno.env.get("APPLE_BUNDLE_ID") ?? "")
+      .split(",")
+      .map((b) => b.trim())
+      .filter(Boolean);
+    if (allowedBundleIds.length > 0 && tx.bundleId && !allowedBundleIds.includes(tx.bundleId)) {
       throw new Error("Bundle ID mismatch");
     }
 

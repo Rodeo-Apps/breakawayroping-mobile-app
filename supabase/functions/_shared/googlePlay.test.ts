@@ -2,6 +2,7 @@ import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import {
   ANDROID_PUBLISHER_SCOPE,
   buildJwtClaims,
+  allowedPackageNames,
   googlePlayConfigFromEnv,
   interpretProductPurchase,
   interpretSubscriptionV2,
@@ -178,4 +179,18 @@ Deno.test("verifyPlayProduct / auth failures throw and grant nothing (mocked)", 
   await assertRejects(() => verifyPlaySubscription(cfg, "t", badAuth), Error, "Google auth failed");
   const noToken = () => Promise.resolve(Response.json({}));
   await assertRejects(() => verifyPlaySubscription(cfg, "t", noToken), Error, "no access token");
+});
+
+
+Deno.test("googlePlayConfigFromEnv: comma-separated packages pick the requested app, default to the first", () => {
+  const json = JSON.stringify({
+    client_email: "a@b.iam",
+    private_key: "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
+  });
+  const env = (k: string) =>
+    k === "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ? json : k === "GOOGLE_PLAY_PACKAGE_NAME" ? "com.a, pro.b" : undefined;
+  assertEquals(googlePlayConfigFromEnv(env)?.packageName, "com.a");
+  assertEquals(googlePlayConfigFromEnv(env, "pro.b")?.packageName, "pro.b");
+  assertEquals(googlePlayConfigFromEnv(env, "evil.app")?.packageName, "com.a");
+  assertEquals(allowedPackageNames(env), ["com.a", "pro.b"]);
 });

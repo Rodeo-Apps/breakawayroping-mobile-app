@@ -247,7 +247,7 @@ export async function analyzeBaseline(
   if (!session) throw new Error("Not authenticated");
 
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const response = await fetch(`${supabaseUrl}/functions/v1/analyze-baseline`, {
+  const response = await fetch(`${supabaseUrl}/functions/v1/breakaway-analyze-baseline`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${session.access_token}`,

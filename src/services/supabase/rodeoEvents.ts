@@ -33,8 +33,8 @@ export function mapRodeoEvent(row: RodeoEventRow): EventItem {
     title: str(row.event_name) ?? str(row.name) ?? 'Rodeo event',
     description: str(row.description),
     location: str(row.location_name) ?? str(row.address),
-    city: null,
-    state: null,
+    city: str(row.city),
+    state: str(row.state),
     start_date: str(row.start_date) ?? str(row.date),
     end_date: str(row.end_date),
     entries_open: null,
@@ -45,8 +45,10 @@ export function mapRodeoEvent(row: RodeoEventRow): EventItem {
 }
 
 /**
- * Published upcoming (or live) events for this discipline. Events with no
- * discipline tag are open to every discipline (migration 2002 adds the column).
+ * Published upcoming (or live) events tagged for this discipline. Untagged events are
+ * NOT shown: on the shared project every existing row is a BarrelConnect jackpot or a
+ * WPRA listing with no discipline tag. Before migration 2002 adds the column the list
+ * is simply empty.
  */
 export async function fetchUpcomingRodeoEvents(): Promise<EventItem[]> {
   const now = new Date().toISOString();
@@ -59,7 +61,7 @@ export async function fetchUpcomingRodeoEvents(): Promise<EventItem[]> {
   if (error) throw error;
   return ((data ?? []) as RodeoEventRow[])
     .map(mapRodeoEvent)
-    .filter((e) => e.discipline === null || e.discipline === app.eventType);
+    .filter((e) => e.discipline === app.disciplineKey);
 }
 
 export async function fetchRodeoEvent(id: string): Promise<EventItem | null> {

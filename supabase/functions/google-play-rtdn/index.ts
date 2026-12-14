@@ -61,7 +61,8 @@ Deno.serve(async (req: Request) => {
     return json(200, { success: true, ignored: "malformed" });
   }
 
-  const playCfg = googlePlayConfigFromEnv((k) => Deno.env.get(k));
+  // GOOGLE_PLAY_PACKAGE_NAME can list several apps; use the package the notice names.
+  const playCfg = googlePlayConfigFromEnv((k) => Deno.env.get(k), decoded.notification?.packageName);
   if (!playCfg) {
     console.error("google-play-rtdn: GOOGLE_PLAY_SERVICE_ACCOUNT_JSON / GOOGLE_PLAY_PACKAGE_NAME not set");
     return json(503, { success: false, error: "google_play_not_configured" });
