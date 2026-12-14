@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { supabase } from '@/lib/supabase';
@@ -64,6 +64,40 @@ export function UserProfileScreen() {
       setFollowers((c) => c + 1);
       await supabase.from('follows').insert({ follower_id: user.id, following_id: userId });
     }
+  };
+
+  // Report / block (App Store 1.2 and Play UGC policy). Uses the shared
+  // user_reports and user_blocks tables on the Rodeoapps.pro project.
+  const report = async (reason: string) => {
+    if (!user || !userId) return;
+    const { error } = await supabase.from('user_reports').insert({
+      reporter_id: user.id,
+      reported_user_id: userId,
+      reported_content_id: userId,
+      reported_content_type: 'user',
+      reason,
+    });
+    Alert.alert(error ? 'Could not send report' : 'Thanks', error ? error.message : 'Our team will review this profile.');
+  };
+  const block = async () => {
+    if (!user || !userId) return;
+    const { error } = await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: userId });
+    if (error && error.code !== '23505') {
+      Alert.alert('Could not block', error.message);
+      return;
+    }
+    await supabase.from('follows').delete().eq('follower_id', user.id).eq('following_id', userId);
+    Alert.alert('Blocked', 'You will no longer see this roper.');
+    router.back();
+  };
+  const openSafety = () => {
+    Alert.alert('Report or block', undefined, [
+      { text: 'Report spam', onPress: () => report('spam') },
+      { text: 'Report harassment', onPress: () => report('harassment') },
+      { text: 'Report inappropriate content', onPress: () => report('inappropriate_content') },
+      { text: 'Block', style: 'destructive', onPress: block },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   if (loading) {
@@ -131,6 +165,11 @@ export function UserProfileScreen() {
           </TouchableOpacity>
         </View>
       )}
+      {!isSelf && (
+        <TouchableOpacity onPress={openSafety} accessibilityRole="button">
+          <Text style={st.safety}>Report or block</Text>
+        </TouchableOpacity>
+      )}
     </ScrollView>
   );
 }
@@ -173,4 +212,5 @@ const st = StyleSheet.create({
     alignItems: 'center',
   },
   secondaryText: { color: colors.text, fontWeight: '700', fontSize: 15 },
+  safety: { color: colors.muted, fontSize: 13, textAlign: 'center', textDecorationLine: 'underline' },
 });

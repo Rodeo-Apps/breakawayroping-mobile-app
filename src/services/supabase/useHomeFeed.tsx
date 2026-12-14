@@ -32,12 +32,27 @@ export function useHomeFeed() {
     try {
       const { data: rows, error: err } = await supabase
         .from('posts')
-        .select('id, author_id, content, photo_url, likes_count, comments_count, created_at')
+        .select('id, user_id, content, media_urls, like_count, comment_count, created_at, privacy')
+        .eq('privacy', 'public')
         .order('created_at', { ascending: false })
         .limit(100);
       if (err) throw err;
 
-      const list = rows ?? [];
+      // Hide anyone the viewer has blocked (shared user_blocks table).
+      let blocked = new Set<string>();
+      if (user) {
+        const { data: blocks } = await supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id);
+        blocked = new Set((blocks ?? []).map((b) => b.blocked_id as string));
+      }
+      const list = (rows ?? [])
+        .filter((p) => !blocked.has(p.user_id))
+        .map((p) => ({
+          ...p,
+          author_id: p.user_id as string,
+          photo_url: (Array.isArray(p.media_urls) && p.media_urls.length ? p.media_urls[0] : null) as string | null,
+          likes_count: p.like_count as number | null,
+          comments_count: p.comment_count as number | null,
+        }));
       const authorIds = [...new Set(list.map((p) => p.author_id).filter(Boolean))];
 
       let authorMap: Record<string, { full_name: string | null; avatar_url: string | null }> = {};

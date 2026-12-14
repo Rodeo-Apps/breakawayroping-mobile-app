@@ -41,9 +41,11 @@ export function usePostSocialActions() {
     setError(null);
     try {
       const { error: err } = await supabase.from('posts').insert({
-        author_id: user.id,
-        content: content.trim() || null,
-        photo_url: photoUrl || null,
+        // Shared Rodeoapps.pro posts schema (BarrelConnect 001_posts_table).
+        user_id: user.id,
+        content: content.trim(),
+        media_urls: photoUrl ? [photoUrl] : [],
+        post_type: photoUrl ? 'photo' : 'text',
       });
       if (err) throw err;
       return true;
@@ -58,11 +60,11 @@ export function usePostSocialActions() {
   const getComments = async (postId: string): Promise<PostComment[]> => {
     const { data: rows } = await supabase
       .from('post_comments')
-      .select('id, author_id, content, created_at')
+      .select('id, user_id, content, created_at')
       .eq('post_id', postId)
       .order('created_at', { ascending: true });
     const list = rows ?? [];
-    const ids = [...new Set(list.map((c) => c.author_id))];
+    const ids = [...new Set(list.map((c) => c.user_id))];
     let names: Record<string, string> = {};
     if (ids.length) {
       const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids);
@@ -70,8 +72,8 @@ export function usePostSocialActions() {
     }
     return list.map((c) => ({
       id: c.id,
-      author_id: c.author_id,
-      author_name: names[c.author_id] ?? 'Rodeo athlete',
+      author_id: c.user_id,
+      author_name: names[c.user_id] ?? 'Rodeo athlete',
       content: c.content,
       created_at: c.created_at,
     }));
@@ -84,7 +86,7 @@ export function usePostSocialActions() {
     try {
       const { error: err } = await supabase
         .from('post_comments')
-        .insert({ post_id: postId, author_id: user.id, content: content.trim() });
+        .insert({ post_id: postId, user_id: user.id, content: content.trim() });
       if (err) throw err;
       return true;
     } catch (e) {

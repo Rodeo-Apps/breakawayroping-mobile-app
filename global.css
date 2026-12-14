@@ -16,4 +16,20 @@
   --color-success: #4ba36b;
   --color-warning: #d99a2b;
   --color-danger: #c8503f;
+
+  /* BarrelConnect semantic tokens used by the shared components
+     (baseline screens, inputs), mapped onto the breakaway palette. */
+  --color-primary: #e2701f;
+  --color-onPrimary: #ffffff;
+  --color-onAccent: #ffffff;
+  --color-primaryText: #e2d6c1;
+  --color-secondaryText: #ab9a84;
+  --color-tertionaryText: #ffffff;
+  --color-placeholderText: #7d6f5f;
+  --color-border-subtle: #4a4239;
+  --color-background-secondary: #1b1815;
+  --color-background-tertionary: #000000;
+  --color-card-secondary: #2a2520;
+  --color-white: #ffffff;
+  --color-black: #000000;
 }
