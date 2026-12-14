@@ -6,6 +6,6 @@ web-build/
 .env
 .env.local
 .DS_Store
-ios/
-android/
+/ios
+/android
 expo-env.d.ts

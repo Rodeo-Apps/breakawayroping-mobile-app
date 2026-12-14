@@ -36,7 +36,15 @@ module.exports = {
       edgeToEdgeEnabled: true,
     },
     web: { bundler: 'metro', output: 'static', favicon: './assets/favicon.png' },
-    plugins: ['expo-router', 'expo-video', 'react-native-iap'],
+    plugins: [
+      'expo-router',
+      'expo-video',
+      'react-native-iap',
+      '@react-native-community/datetimepicker',
+      'expo-font',
+      'expo-status-bar',
+      'expo-web-browser',
+    ],
     experiments: { typedRoutes: true },
     extra: {
       eas: {
