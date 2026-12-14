@@ -62,7 +62,7 @@ export function LeaderboardScreen() {
       data={rows}
       keyExtractor={(r) => r.user_id}
       contentContainerStyle={st.list}
-      ListHeaderComponent={<Text style={st.header}>This week's top ropers</Text>}
+      ListHeaderComponent={<Text style={st.header}>This week&apos;s top ropers</Text>}
       ListEmptyComponent={<Text style={st.empty}>No points logged this week yet. Log a run to get on the board!</Text>}
       renderItem={({ item }) => {
         const isMe = item.user_id === user?.id;

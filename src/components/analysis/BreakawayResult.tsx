@@ -71,7 +71,7 @@ export function BreakawayResult({ analysis, mode }: { analysis: BreakawayAnalysi
   if (analysis.is_breakaway_roping === false) {
     return (
       <View style={st.card}>
-        <Text style={st.cardTitle}>That doesn't look like a breakaway run</Text>
+        <Text style={st.cardTitle}>That doesn&apos;t look like a breakaway run</Text>
         <Text style={st.body}>{analysis.summary}</Text>
         <Text style={st.muted}>No analysis was used. Try a clip that shows the box, the calf and your throw.</Text>
       </View>

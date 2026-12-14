@@ -142,7 +142,7 @@ const ClaimSchoolScreen = () => {
           </View>
           <View className="flex-1">
             <Typography.SubHeading2 className="text-primaryText">
-              Can't find your school?
+              Can&apos;t find your school?
             </Typography.SubHeading2>
             <Typography.Body2 className="text-secondaryText">
               Create its page and claim it as a coach
