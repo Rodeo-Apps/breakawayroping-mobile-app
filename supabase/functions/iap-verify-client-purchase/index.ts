@@ -619,7 +619,7 @@ Deno.serve(async (req: Request) => {
           purchase_date: toIsoOrNull(tx.purchaseDate),
           expires_date: toIsoOrNull(tx.expiresDate),
           revocation_date: toIsoOrNull(tx.revocationDate),
-          is_trial: tx.offerType === 1, // 1 = Apple introductory offer (free trial)
+          is_trial: Number(tx.offerType) === 1, // 1 = Apple introductory offer (free trial)
           offer_type: typeof tx.offerType === "number" ? String(tx.offerType) : null,
           environment: tx.environment ?? apple.environment,
           raw_signed_transaction: apple.signedTransactionInfo,
