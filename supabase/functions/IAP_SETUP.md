@@ -2,7 +2,7 @@
 
 ## 1) Deploy migration
 
-Apply `supabase/migrations/046_iap_subscriptions.sql`.
+Apply the shared project's IAP migrations (BarrelConnect), then `2001_suite_ai_credits_and_breakaway.sql`. Do not apply Breakaway's own `1046_iap_subscriptions.sql`.
 
 This creates:
 - `iap_events`
@@ -21,7 +21,7 @@ Set these in Supabase project secrets:
 - `APPLE_ALLOWED_SUBSCRIPTION_SKUS` (comma-separated)
 
 Example:
-- `breakawayroping_premium_monthly,breakawayroping_premium_yearly`
+- `ra_suite_premium_monthly,ra_suite_premium_yearly` (legacy `bc_*` ids keep working)
 
 ## 3) Deploy Edge Functions
 
@@ -52,3 +52,17 @@ Frontend now:
 - Resubscribe after cancel/expiry
 - Expiry/revoke/refund via App Store test notifications
 - Verify `profiles.is_premium` and `profiles.premium_expires_at` update correctly
+
+## 7) Store products and prices (same as BarrelConnect)
+
+One suite subscription works across every Rodeoapps.pro app. Prices are set in the stores, not in code; the app shows the store's localized `displayPrice`.
+
+| Product ID | Type | Price (USD) |
+|---|---|---|
+| `ra_suite_premium_monthly` | Auto-renewing subscription | $5.99 / month |
+| `ra_suite_premium_yearly` | Auto-renewing subscription | $59.99 / year |
+| `ra_suite_credits_1` | Consumable, 1 analysis | $0.99 |
+| `ra_suite_credits_5` | Consumable, 5 analyses | $3.99 |
+| `ra_suite_credits_10` | Consumable, 10 analyses | $6.99 |
+
+Analysis packs are sold only to Premium members and are usable in any Rodeoapps.pro app. Pack prices match BarrelConnect's `bc_credits_1` ($0.99), `bc_credits_5` ($3.99) and `bc_credits_10` ($6.99).

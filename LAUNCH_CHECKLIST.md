@@ -39,7 +39,7 @@ Deleted on purpose: about 70 BarrelConnect screens copied in September that eith
 - Default SKUs: `ra_suite_premium_monthly`, `ra_suite_premium_yearly`, `ra_suite_credits_1/5/10` (overridable with EXPO_PUBLIC_IAP_SUBSCRIPTION_SKUS / EXPO_PUBLIC_IAP_CREDIT_PACK_SKUS).
 - `iap-verify-client-purchase` grants packs via `grant_suite_pack_credits` (app_key breakaway_roping). Free users get 403 premium_required, and the Premium screen only offers packs to Premium users.
 - `google-play-rtdn` added for Play renewals and cancellations.
-- Website prices are unchanged pending the owner's answer.
+- Pricing (owner decision, Dec 13): same as BarrelConnect. Suite Premium $5.99/month and $59.99/year; analysis packs $0.99 (1), $3.99 (5), $6.99 (10), Premium members only. Product IDs `ra_suite_premium_monthly`, `ra_suite_premium_yearly`, `ra_suite_credits_1/_5/_10`. Prices are set in the stores; the app shows the store price and has no hardcoded prices. The website now shows these prices.
 
 ## 4. Edge functions
 
@@ -70,12 +70,12 @@ Checked every table the app reads or writes against the shared schema (BarrelCon
 
 1. Device test on iOS and Android (EAS dev build): upload, analysis, walk-around capture, team upload, purchases in sandbox.
 2. Run the migrations on staging and confirm the queries above return rows under real RLS.
-3. Website prices (pending the owner's answer).
+3. Create the store products with these prices, and confirm the website PR is merged.
 
 ## 8. Secrets and keys (names only)
 
 Supabase function secrets: OPENAI_API_KEY, GEMINI_API_KEY (optional), APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY, APPLE_BUNDLE_ID, GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, GOOGLE_PLAY_PACKAGE_NAME, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, AGORA_APP_ID, AGORA_APP_CERTIFICATE, RESEND_API_KEY, Expo push access token. (SUPABASE_SERVICE_ROLE_KEY is provided by the platform.)
-App (EAS): EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, EXPO_PUBLIC_GOOGLE_MAPS_API_KEY, EXPO_PUBLIC_AGORA_APP_ID, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, EXPO_PUBLIC_IAP_SUBSCRIPTION_SKUS, EXPO_PUBLIC_IAP_CREDIT_PACK_SKUS, Firebase google-services.json and GoogleService-Info.plist.
+App (EAS): EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, EXPO_PUBLIC_GOOGLE_MAPS_API_KEY (native Google Maps key for the arena map; app.config.js writes it to ios.config.googleMapsApiKey, android.config.googleMaps.apiKey and the react-native-maps plugin), EXPO_PUBLIC_BC_GCP_KEY (Google Places API New, used by GooglePlacesInput for address search), EXPO_PUBLIC_AGORA_APP_ID, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, EXPO_PUBLIC_IAP_SUBSCRIPTION_SKUS, EXPO_PUBLIC_IAP_CREDIT_PACK_SKUS, Firebase google-services.json and GoogleService-Info.plist.
 Website (Vercel): the existing Resend waitlist variables.
 
 ## 9. Manual steps

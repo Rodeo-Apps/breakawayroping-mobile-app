@@ -1,5 +1,8 @@
 // Expo app config. Values that differ per build environment come from
 // EXPO_PUBLIC_* env vars so a fresh clone runs without editing this file.
+// Native Google Maps key (Android tiles + iOS Google provider). Public client key, set per build.
+const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '';
+
 module.exports = {
   expo: {
     name: "Breakaway Roping",
@@ -17,6 +20,9 @@ module.exports = {
     },
     ios: {
       supportsTablet: true,
+      config: {
+        ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
+      },
       bundleIdentifier: "pro.breakawayroping.app",
       buildNumber: "1",
       infoPlist: {
@@ -28,6 +34,9 @@ module.exports = {
     },
     android: {
       package: "pro.breakawayroping.app",
+      config: {
+        ...(googleMapsApiKey ? { googleMaps: { apiKey: googleMapsApiKey } } : {}),
+      },
       versionCode: 1,
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
@@ -40,6 +49,14 @@ module.exports = {
       'expo-router',
       'expo-video',
       'react-native-iap',
+      [
+        'react-native-maps',
+        {
+          ...(googleMapsApiKey
+            ? { iosGoogleMapsApiKey: googleMapsApiKey, androidGoogleMapsApiKey: googleMapsApiKey }
+            : {}),
+        },
+      ],
       '@react-native-community/datetimepicker',
       [
         'expo-font',
