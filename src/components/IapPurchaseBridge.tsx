@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { purchaseErrorListener, purchaseUpdatedListener } from "react-native-iap";
-import { useAuth } from "@/provider/AuthProvider";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   hasIapSkuConfiguration,
   isCreditPackProduct,

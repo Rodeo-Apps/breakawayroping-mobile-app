@@ -1,6 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // @ts-ignore - Deno edge runtime import
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { CREDIT_PACK_PRODUCTS } from "../_shared/entitlement.ts";
+import {
+  googlePlayConfigFromEnv,
+  verifyPlayProduct,
+  verifyPlaySubscription,
+} from "../_shared/googlePlay.ts";
 
 declare const Deno: any;
 
@@ -241,7 +247,216 @@ interface VerifyPurchaseBody {
   transactionId?: string | null;
   productId?: string | null;
   environment?: string | null;
+  /** "android" routes to Google Play verification. Missing/other = Apple (today's behavior). */
+  platform?: string | null;
 }
+
+const jsonResponse = (status: number, body: JsonObject): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+const isCreditPack = (productId?: string | null): productId is string =>
+  !!productId && Object.prototype.hasOwnProperty.call(CREDIT_PACK_PRODUCTS, productId);
+
+class PremiumRequiredError extends Error {}
+
+/**
+ * Grants a consumable analysis-credit pack into the suite-wide pool.
+ * Packs are Premium-only: grant_suite_pack_credits (migration 2001) refuses
+ * them for free users. Idempotent per store reference.
+ */
+const grantPackCredits = async (
+  supabase: any,
+  userId: string,
+  productId: string,
+  sourceReference: string,
+  _metadata: JsonObject,
+): Promise<JsonObject> => {
+  const { data, error } = await supabase.rpc("grant_suite_pack_credits", {
+    p_user_id: userId,
+    p_product_id: productId,
+    p_source_reference: sourceReference,
+    p_app_key: "breakaway_roping",
+  });
+  if (error) {
+    throw new Error(`Failed to grant analysis credits: ${error.message}`);
+  }
+  const result = (data ?? {}) as JsonObject;
+  if (result.reason === "premium_required") {
+    throw new PremiumRequiredError("Analysis packs are for Premium members.");
+  }
+  return result;
+};
+
+const packResponse = (productId: string, grant: JsonObject): Response =>
+  jsonResponse(200, {
+    success: true,
+    kind: "credit_pack",
+    product_id: productId,
+    granted: grant.granted === true,
+    already_granted: grant.granted === false && !grant.reason,
+    credits: grant.credits ?? CREDIT_PACK_PRODUCTS[productId],
+    balance: grant,
+  });
+
+/** "GPA.1234-5678-9012-34567..2" (2nd renewal) -> "GPA.1234-5678-9012-34567". */
+const basePlayOrderId = (orderId: string | null): string | null =>
+  orderId ? orderId.replace(/\.\.\d+$/, "") : null;
+
+const getAllowedPlaySkus = (): string[] =>
+  String(Deno.env.get("GOOGLE_PLAY_ALLOWED_SUBSCRIPTION_SKUS") ?? "")
+    .split(",")
+    .map((sku: string) => sku.trim())
+    .filter(Boolean);
+
+/**
+ * Google Play: verify the purchase token with the Android Publisher API, then
+ * record it exactly like the Apple path does. Without GOOGLE_PLAY_* env the
+ * server grants nothing and answers 501 google_play_not_configured.
+ */
+const handleAndroid = async (supabase: any, userId: string, body: VerifyPurchaseBody): Promise<Response> => {
+  const cfg = googlePlayConfigFromEnv((k) => Deno.env.get(k));
+  if (!cfg) {
+    return jsonResponse(501, {
+      success: false,
+      code: "google_play_not_configured",
+      error: "Google Play verification is not configured on the server yet.",
+    });
+  }
+  const purchaseToken = body.purchaseToken?.trim();
+  const productId = body.productId?.trim();
+  if (!purchaseToken || !productId) {
+    throw new Error("Missing purchase token or product id");
+  }
+
+  if (isCreditPack(productId)) {
+    const p = await verifyPlayProduct(cfg, productId, purchaseToken);
+    if (!p.purchased) throw new Error("Google Play purchase is not completed");
+    if (p.obfuscatedAccountId && p.obfuscatedAccountId !== userId) {
+      throw new Error("Purchase belongs to a different user account");
+    }
+    const transactionId = p.orderId ?? `gp_token:${purchaseToken}`;
+    const environment = p.isTest ? "Sandbox" : "Production";
+    const { error: txError } = await supabase.from("iap_transactions").upsert(
+      {
+        user_id: userId,
+        platform: "android",
+        store: "google_play",
+        product_id: productId,
+        transaction_id: transactionId,
+        original_transaction_id: transactionId,
+        purchase_token: purchaseToken,
+        purchase_date: toIsoOrNull(p.purchaseTimeMs),
+        environment,
+        raw_payload: p.raw,
+      },
+      { onConflict: "transaction_id" },
+    );
+    if (txError) throw new Error(`Failed to upsert transaction: ${txError.message}`);
+    const grant = await grantPackCredits(supabase, userId, productId, `google_play:${transactionId}`, {
+      platform: "android",
+      environment,
+    });
+    return packResponse(productId, grant);
+  }
+
+  const allowed = getAllowedPlaySkus();
+  if (allowed.length > 0 && !allowed.includes(productId)) {
+    throw new Error("Product is not part of premium catalog");
+  }
+  const sub = await verifyPlaySubscription(cfg, purchaseToken);
+  if (sub.productId && sub.productId !== productId && (allowed.length === 0 || !allowed.includes(sub.productId))) {
+    throw new Error("Product mismatch");
+  }
+  if (sub.obfuscatedAccountId && sub.obfuscatedAccountId !== userId) {
+    throw new Error("Purchase belongs to a different user account");
+  }
+  const originalTransactionId = basePlayOrderId(sub.orderId) ?? `gp_token:${purchaseToken}`;
+  const latestTransactionId = sub.orderId ?? originalTransactionId;
+
+  // Never let one Play purchase unlock Premium on a second account.
+  const { data: existing } = await supabase
+    .from("iap_subscriptions")
+    .select("user_id")
+    .eq("original_transaction_id", originalTransactionId)
+    .maybeSingle();
+  if (existing?.user_id && existing.user_id !== userId) {
+    throw new Error("Purchase belongs to a different user account");
+  }
+
+  const environment = sub.isTest ? "Sandbox" : "Production";
+  const { data: subscription, error: subscriptionError } = await supabase
+    .from("iap_subscriptions")
+    .upsert(
+      {
+        user_id: userId,
+        platform: "android",
+        store: "google_play",
+        product_id: sub.productId ?? productId,
+        original_transaction_id: originalTransactionId,
+        latest_transaction_id: latestTransactionId,
+        purchase_token: purchaseToken,
+        app_account_token: parseUuidOrNull(sub.obfuscatedAccountId),
+        status: sub.status,
+        is_active: sub.isActive,
+        auto_renew_status: sub.autoRenewing,
+        purchase_date: sub.startAt,
+        expires_at: sub.expiresAt,
+        environment,
+        raw_latest_transaction: sub.raw,
+        last_notification_type: "CLIENT_VERIFY",
+        last_notification_subtype: null,
+      },
+      { onConflict: "original_transaction_id" },
+    )
+    .select("id, product_id, status, is_active, expires_at, original_transaction_id, latest_transaction_id")
+    .single();
+  if (subscriptionError || !subscription) {
+    throw new Error(`Failed to upsert subscription: ${subscriptionError?.message ?? "unknown"}`);
+  }
+
+  const { error: txError } = await supabase.from("iap_transactions").upsert(
+    {
+      user_id: userId,
+      subscription_id: subscription.id,
+      platform: "android",
+      store: "google_play",
+      product_id: sub.productId ?? productId,
+      transaction_id: latestTransactionId,
+      original_transaction_id: originalTransactionId,
+      purchase_token: purchaseToken,
+      purchase_date: sub.startAt,
+      expires_date: sub.expiresAt,
+      environment,
+      raw_payload: sub.raw,
+    },
+    { onConflict: "transaction_id" },
+  );
+  if (txError) throw new Error(`Failed to upsert transaction: ${txError.message}`);
+
+  const { data: profileSync, error: profileSyncError } = await supabase.rpc("sync_profile_premium_from_iap", {
+    p_user_id: userId,
+  });
+  if (profileSyncError) throw new Error(`Failed to sync premium profile: ${profileSyncError.message}`);
+  const synced = Array.isArray(profileSync) ? profileSync[0] : profileSync;
+
+  return jsonResponse(200, {
+    success: true,
+    kind: "subscription",
+    is_premium: synced?.is_premium ?? subscription.is_active,
+    premium_expires_at: synced?.premium_expires_at ?? subscription.expires_at ?? null,
+    subscription: {
+      original_transaction_id: subscription.original_transaction_id,
+      latest_transaction_id: subscription.latest_transaction_id,
+      product_id: subscription.product_id,
+      status: subscription.status,
+      is_active: subscription.is_active,
+      expires_at: subscription.expires_at,
+    },
+  });
+};
 
 const getAllowedSkus = (): string[] =>
   (String(Deno.env.get("APPLE_ALLOWED_SUBSCRIPTION_SKUS") ?? ""))
@@ -294,6 +509,10 @@ Deno.serve(async (req: Request) => {
     const userId = authData.user.id;
 
     const body = (await req.json()) as VerifyPurchaseBody;
+    if (String(body.platform ?? "").toLowerCase() === "android") {
+      return await handleAndroid(supabase, userId, body);
+    }
+
     const transactionId = extractTransactionId(body);
     if (!transactionId) {
       throw new Error("Missing transaction identifier");
@@ -307,14 +526,43 @@ Deno.serve(async (req: Request) => {
       throw new Error("Bundle ID mismatch");
     }
 
-    const allowedSkus = getAllowedSkus();
-    if (allowedSkus.length > 0 && tx.productId && !allowedSkus.includes(tx.productId)) {
-      throw new Error("Product is not part of premium catalog");
-    }
-
     const appAccountToken = parseUuidOrNull(tx.appAccountToken);
     if (appAccountToken && appAccountToken !== userId) {
       throw new Error("Purchase belongs to a different user account");
+    }
+
+    // Consumable analysis-credit packs never touch iap_subscriptions/Premium.
+    if (isCreditPack(tx.productId)) {
+      if (tx.revocationDate) throw new Error("This purchase was refunded");
+      if (!tx.transactionId) throw new Error("Apple payload missing required fields");
+      const environment = tx.environment ?? apple.environment;
+      const { error: packTxError } = await supabase.from("iap_transactions").upsert(
+        {
+          user_id: userId,
+          platform: "ios",
+          store: "app_store",
+          product_id: tx.productId,
+          transaction_id: tx.transactionId,
+          original_transaction_id: tx.originalTransactionId ?? tx.transactionId,
+          purchase_token: body.purchaseToken ?? apple.signedTransactionInfo,
+          purchase_date: toIsoOrNull(tx.purchaseDate),
+          environment,
+          raw_signed_transaction: apple.signedTransactionInfo,
+          raw_payload: tx,
+        },
+        { onConflict: "transaction_id" },
+      );
+      if (packTxError) throw new Error(`Failed to upsert transaction: ${packTxError.message}`);
+      const grant = await grantPackCredits(supabase, userId, tx.productId, `app_store:${tx.transactionId}`, {
+        platform: "ios",
+        environment,
+      });
+      return packResponse(tx.productId, grant);
+    }
+
+    const allowedSkus = getAllowedSkus();
+    if (allowedSkus.length > 0 && tx.productId && !allowedSkus.includes(tx.productId)) {
+      throw new Error("Product is not part of premium catalog");
     }
 
     const originalTransactionId = tx.originalTransactionId ?? tx.transactionId;
@@ -414,6 +662,9 @@ Deno.serve(async (req: Request) => {
       },
     );
   } catch (error) {
+    if (error instanceof PremiumRequiredError) {
+      return jsonResponse(403, { success: false, code: "premium_required", error: error.message });
+    }
     console.error("iap-verify-client-purchase error:", error);
     return new Response(
       JSON.stringify({

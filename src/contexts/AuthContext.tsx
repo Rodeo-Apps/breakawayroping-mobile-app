@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Session, User } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
-import { identifyUser, syncEntitlements } from '@/services/iapService';
 
 export type Profile = {
   id: string;
@@ -47,29 +46,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const profileData = data as Profile;
     setProfile(profileData);
 
-    // Reconcile the cached premium flag with the LIVE RevenueCat entitlement.
-    // The DB value alone is untrustworthy: it's set true on purchase but a
-    // subscription can lapse / cancel / refund while the app is closed. This
-    // runs on every launch and self-heals if a webhook was ever missed.
-    identifyUser(userId);
-    const live = await syncEntitlements();
-    if (live) {
-      // Belt-and-braces expiry check in case the entitlement is reported active
-      // but its expiration has already passed.
-      const expired =
-        live.expiresAt !== null && new Date(live.expiresAt).getTime() <= Date.now();
-      const reconciled = live.isPremium && !expired;
-      if (
-        reconciled !== profileData.has_premium_access ||
-        (live.expiresAt ?? null) !== (profileData.premium_expires_at ?? null)
-      ) {
-        setProfile({
-          ...profileData,
-          has_premium_access: reconciled,
-          premium_expires_at: live.expiresAt,
-        });
-      }
-    }
+    // Store purchases are verified on the server (iap-verify-client-purchase)
+    // and reconciled on every launch by IapPurchaseBridge, which then calls
+    // refreshProfile. The profile row is the source of truth here.
   }, []);
 
   useEffect(() => {

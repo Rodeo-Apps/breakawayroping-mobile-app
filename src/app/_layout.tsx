@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
-import { initRevenueCat } from '@/services/iapService';
+import IapPurchaseBridge from '@/components/IapPurchaseBridge';
 import { useFCMMessaging } from '@/hooks/useFCMMessaging';
 import { registerForPushNotificationsAsync, savePushToken } from '@/utils/pushNotifications';
 import { AppStripeProvider } from '@/services/stripe/AppStripeProvider';
@@ -14,8 +14,6 @@ import { colors } from '@/constants/theme';
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, retry: 2 } },
 });
-
-initRevenueCat();
 
 function AuthGuard() {
   const { session, loading } = useAuth();
@@ -57,6 +55,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
+            <IapPurchaseBridge />
             <AppStripeProvider>
             <AuthGuard />
             <NotificationsBridge />
